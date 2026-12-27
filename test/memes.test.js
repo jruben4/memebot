@@ -11,6 +11,7 @@ import { checkRows, sessionRows } from '../src/diagnostics.js';
 import { earlierPrompt, findMeme, tastePrompt, transcript } from '../src/director.js';
 import { History, thumb } from '../src/history.js';
 import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
+import { decide, lately } from '../src/rejoin.js';
 import { Store } from '../src/store.js';
 import { localHost, Web } from '../src/web.js';
 
@@ -204,6 +205,15 @@ test('settings survive a restart; a damaged opt-out list is refused', () => {
   assert.equal(again.posted.size, 500); assert.ok(!again.posted.has('u1') && again.posted.has('u501'));
   writeFileSync(join(dir, 'ignored.json'), '["b');
   assert.throws(() => new Store(dir));
+});
+
+test('rejoin: only soon after a crash, and not over and over', () => {
+  const now = 1e12; const min = 60000; const note = (ago, ...rejoins) => ({ seen: now - ago * min, rejoins: rejoins.map((r) => now - r * min) });
+  assert.equal(decide(note(1), now), 'yes'); assert.equal(decide(note(11), now), 'too late');
+  assert.equal(decide(note(1, 50, 30, 5), now), 'too many'); assert.equal(decide(note(1, 70, 30, 5), now), 'yes');
+  assert.equal(lately(note(1, 70, 30, 5), now).length, 2);
+  const dir = mkdtempSync(join(tmpdir(), 'store-')); new Store(dir).setListening('g', { voiceId: 'v' });
+  const s = new Store(dir); assert.equal(s.listening.g.voiceId, 'v'); s.setListening('g', null); assert.deepEqual(new Store(dir).listening, {});
 });
 
 test('live page: local names only, sends updates, turns others away', async () => {

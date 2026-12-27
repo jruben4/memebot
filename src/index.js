@@ -6,6 +6,7 @@ import {
 import { Codex } from './codex.js';
 import { LOOK_AT } from './director.js';
 import { History, thumb } from './history.js';
+import { decide, lately } from './rejoin.js';
 import { arrival, notice } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
 import { DEFAULT_PICKY, Store } from './store.js';
@@ -69,7 +70,11 @@ const deps = {
     'pictures compared': LOOK_AT,
   }; },
   isBot: (id) => client.users.cache.get(id)?.bot,
-  onEnd: (session) => { if (sessions.get(session.guild.id) === session) sessions.delete(session.guild.id); },
+  onEnd: (session) => {
+    if (sessions.get(session.guild.id) !== session) return;
+    sessions.delete(session.guild.id);
+    store.setListening(session.guild.id, null);
+  },
 };
 
 const web = new Web(() => ({
@@ -99,22 +104,60 @@ async function start(interaction) {
 
     if (!await codex.signedIn()) return `Codex isn't signed in to ChatGPT yet. On the server, run ${LOGIN}, then try again.`;
 
-    // Tell everyone before listening, never after.
-    const message = await channel.send(notice({ voiceId: voice.id }));
-    const session = new Session({ voice, message, deps });
-    sessions.set(guildId, session);
-    try {
-      await session.connected();
-    } catch {
-      if (session.stopped) return 'I stopped before I finished connecting.';
-      await session.stop("I couldn't connect to the voice channel.");
-      return "I couldn't connect. Check the bot's log.";
-    }
-    return `I'm listening. Memes will go to <#${channel.id}>.`;
+    return await listen({ voice, channel });
   } finally {
     starting.delete(guildId);
   }
 }
+
+async function listen({ voice, channel, intro = '', rejoins = [] }) {
+  const guildId = voice.guild.id;
+  // Tell everyone before listening, never after.
+  const message = await channel.send(intro + notice({ voiceId: voice.id }));
+  const session = new Session({ voice, message, deps });
+  sessions.set(guildId, session);
+  try {
+    await session.connected();
+  } catch {
+    if (session.stopped) return 'I stopped before I finished connecting.';
+    await session.stop("I couldn't connect to the voice channel.");
+    return "I couldn't connect. Check the bot's log.";
+  }
+  store.setListening(guildId, { voiceId: voice.id, channelId: channel.id, seen: Date.now(), rejoins });
+  return `I'm listening. Memes will go to <#${channel.id}>.`;
+}
+
+/** Goes back to the call it was in when it crashed. */
+async function rejoin(guild, note) {
+  if (sessions.has(guild.id) || starting.has(guild.id)) return;
+  starting.add(guild.id);
+  try {
+    store.setListening(guild.id, null); // one try per crash
+    const answer = decide(note);
+    if (answer === 'too late') return;
+    const { me } = guild.members;
+    const voice = await guild.channels.fetch(note.voiceId).catch(() => null);
+    const channel = await guild.channels.fetch(note.channelId).catch(() => null);
+    if (!voice?.members.some((m) => !m.user.bot) || !channel || missing(channel, me)) return;
+    if (answer === 'too many') {
+      console.error("Not rejoining: I've crashed too often in the last hour");
+      await channel.send("I keep crashing, so I'm staying out of the call. The bot's log has details. Use `/memes start` to try again.");
+      return;
+    }
+    if (!voice.permissionsFor(me)?.has([P.ViewChannel, P.Connect]) || !await codex.signedIn()) return;
+    console.log(`Rejoining ${voice.name} after a crash`);
+    console.log(await listen({ voice, channel, intro: 'I crashed and restarted, so I came back.\n', rejoins: [...lately(note), Date.now()] }));
+  } finally {
+    starting.delete(guild.id);
+  }
+}
+
+setInterval(() => {
+  for (const guildId of sessions.keys()) {
+    const note = store.listening[guildId];
+    if (note) store.setListening(guildId, { ...note, seen: Date.now() });
+  }
+}, 60000).unref();
 
 async function stop({ guildId }) {
   const session = sessions.get(guildId);
@@ -220,6 +263,10 @@ client.on(Events.GuildCreate, register);
 client.once(Events.ClientReady, async (c) => {
   console.log(`memebot ${version} signed in to Discord as ${c.user.tag}`);
   c.guilds.cache.forEach(register);
+  for (const [guildId, note] of Object.entries(store.listening)) {
+    const guild = c.guilds.cache.get(guildId);
+    if (guild) rejoin(guild, note).catch(logError('Could not rejoin the call'));
+  }
   console.log(await codex.signedIn() ? 'Codex is signed in' : `Codex is NOT signed in. Run: ${LOGIN.replaceAll('`', '')}`);
 });
 client.on(Events.Error, logError('Discord'));

@@ -14,6 +14,7 @@ export class Store {
     this.channels = this.read('channels.json', {});
     this.posted = new Set(this.read('posted.json', []));
     this.picky = this.read('picky.json', {}); // guildId -> lowest funny score worth posting
+    this.listening = this.read('listening.json', {}); // guildId -> the call it's in, to go back after a crash
     this.relearned = this.read('relearned.json', {}); // guildId -> ignore votes on memes before this time
   }
 
@@ -45,6 +46,16 @@ export class Store {
   setPicky(guildId, score) {
     this.picky[guildId] = score;
     this.write('picky.json', this.picky);
+  }
+
+  /** note is null once it leaves the call. A full disk shouldn't stop a session, so this never throws. */
+  setListening(guildId, note) {
+    if (note) this.listening[guildId] = note; else delete this.listening[guildId];
+    try {
+      this.write('listening.json', this.listening);
+    } catch (e) {
+      console.error(`Could not save which call I'm in: ${e.message}`);
+    }
   }
 
   relearn(guildId) {

@@ -210,6 +210,11 @@ in the `data` folder, so keep flash and appdata backups private.
 React 👍 or 👎 to teach the bot your group's taste. Anyone can press **Remove**
 on a meme, which also counts as a 👎.
 
+If the bot crashes during a call, it comes back when it restarts, as long as someone
+is still there and it was gone less than 10 minutes. It posts the listening notice
+again first. After 3 crashes in an hour it stays out until you run `/memes start`.
+Stopping, restarting or updating it yourself doesn't bring it back.
+
 ## Live page
 
 Open http://localhost:8095, or **WebUI** on Unraid's Docker tab. It shows:
@@ -255,7 +260,7 @@ SearXNG uses. Transcripts are erased after 2 minutes and never written to disk.
 The bot does save: posted memes, a one-sentence reason for each, vote totals (not
 who voted), session results including each person's name and clip count, search phrases and
 other debugging details for every check, opt-outs,
-and the chosen channel. The reason is written by the AI, which is told not to quote
+the chosen channel, and which call it's in while it's listening. The reason is written by the AI, which is told not to quote
 or name anyone. `/memes ignoreme` also removes that person from saved results.
 
 ## Remove it
