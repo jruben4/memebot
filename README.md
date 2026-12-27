@@ -75,7 +75,7 @@ The first start downloads about 500 MB for speech-to-text. Wait for these two li
 then press Ctrl+C to stop watching the log. The bot keeps running.
 
     memebot ... signed in to Discord as ...
-    Whisper is ready
+    Whisper is ready on the CPU
 
 A warning about "unauthenticated requests to the HF Hub" is normal.
 
@@ -133,6 +133,42 @@ volume. A new computer starts fresh unless you copy that volume. Stop the old bo
 if you reuse its token.
 
 All the options are in [.env.example](.env.example).
+
+## Using an NVIDIA GPU
+
+Optional. A card gives more accurate transcripts, because it can run a much larger speech
+model, and it takes that work off the CPU. Memes don't arrive noticeably faster. You need
+roughly 4 GB of free video memory for `large-v3-turbo`.
+
+The first start with this on downloads about 600 MB from NVIDIA, plus the new speech model.
+If the card can't be used, the bot says why in its log and carries on with the CPU.
+
+**On Unraid**
+
+1. Install the **Nvidia Driver** plugin from Community Applications.
+2. Run `install-unraid-template.sh` again. It adds `--runtime=nvidia` to the template.
+   (Or add it yourself: **memebot > Edit**, Advanced View, **Extra Parameters**.)
+3. In **memebot > Edit**, set **NVIDIA GPU** to `all`, set **Speech model** to
+   `large-v3-turbo`, and press **Apply**.
+
+**With Docker Compose**
+
+1. Install the NVIDIA driver and, on Linux, the
+   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+2. Add these lines to `.env`:
+
+        NVIDIA_VISIBLE_DEVICES=all
+        WHISPER_MODEL=large-v3-turbo
+
+3. Next to `compose.yaml`, create `compose.override.yaml` (needs Docker Compose 2.30 or newer):
+
+        services:
+          memebot:
+            gpus: all
+
+4. Run `docker compose up -d`.
+
+The log should say `Whisper is ready on the NVIDIA GPU`.
 
 ## Installing on Unraid
 

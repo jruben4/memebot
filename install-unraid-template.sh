@@ -35,20 +35,27 @@ fi
 mkdir -p "$TEMPLATES"
 mine="$TEMPLATES/my-memebot.xml"
 if [ -e "$mine" ]; then
-  # Keep your settings; add only the live page if it's missing.
-  if ! grep -q 'Target="8080"' "$mine"; then
-    echo "Adding the live page to your memebot template..."
+  # Keep your settings; add only what newer versions introduced.
+  missing=$(for key in 8080 NVIDIA_VISIBLE_DEVICES; do
+    grep -q "Target=\"$key\"" "$mine" || grep "Target=\"$key\"" unraid-template.xml
+  done)
+  if [ -n "$missing" ]; then
+    echo "Adding new settings to your memebot template..."
     cp "$mine" template-backup.xml.old
-    port=$(grep 'Target="8080"' unraid-template.xml)
-    webui=$(grep '<WebUI>' unraid-template.xml)
-    awk -v port="$port" -v webui="$webui" '
-      /<WebUI\/>|<WebUI><\/WebUI>/ { print webui; next }
-      /<\/Container>/ { print port }
+    missing="$missing" webui=$(grep '<WebUI>' unraid-template.xml) awk '
+      /<WebUI\/>|<WebUI><\/WebUI>/ { print ENVIRON["webui"]; next }
+      /<\/Container>/ { print ENVIRON["missing"] }
       { print }' "$mine" > "$mine.new"
     mv "$mine.new" "$mine"
   fi
 else
-  cp unraid-template.xml "$TEMPLATES/my-memebot.xml"
+  cp unraid-template.xml "$mine"
+fi
+# With the Nvidia Driver plugin installed, let the container use the card. It only
+# does so once the "NVIDIA GPU" setting is filled in.
+if docker info 2>/dev/null | grep -qi 'runtimes:.*nvidia' && ! grep -q '<ExtraParams>.*--runtime=nvidia' "$mine"; then
+  echo "Found the Nvidia Driver plugin; adding --runtime=nvidia to the template."
+  sed -i 's/<ExtraParams>/<ExtraParams>--runtime=nvidia /' "$mine"
 fi
 
 # So a stray "docker compose up" can't start a second bot.

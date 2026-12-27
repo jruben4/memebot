@@ -45,7 +45,7 @@ const command = new SlashCommandBuilder().setName('memes').setDescription('Finds
 const store = new Store(DATA);
 const history = new History(store);
 const codex = new Codex({ home: join(DATA, 'codex') });
-const transcriber = new Transcriber();
+const transcriber = new Transcriber({ dataDir: DATA });
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessageReactions],
   partials: [Partials.Message, Partials.Reaction, Partials.User], // so votes on older memes still arrive
@@ -57,16 +57,17 @@ const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const deps = {
   transcriber, codex, store, history, pace,
-  setup: { // saved with each session, so results can be compared after changes
+  get setup() { return { // saved with each session, so results can be compared after changes
     version,
     'AI model': codex.model,
     'speech model': process.env.WHISPER_MODEL || 'small.en',
+    'speech runs on': transcriber.device || 'not ready yet',
     threads: process.env.WHISPER_THREADS || '4',
     'check every': `${pace.checkMs / 1000}s`,
     gap: `${pace.gapMs / 60000} min`,
     'new words': pace.minWords,
     'pictures compared': LOOK_AT,
-  },
+  }; },
   isBot: (id) => client.users.cache.get(id)?.bot,
   onEnd: (session) => { if (sessions.get(session.guild.id) === session) sessions.delete(session.guild.id); },
 };

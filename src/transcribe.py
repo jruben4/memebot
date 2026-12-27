@@ -10,24 +10,40 @@ import sys
 import numpy as np
 from faster_whisper import WhisperModel
 
-model = WhisperModel(
-    os.environ.get("WHISPER_MODEL", "small.en"),
-    device="cpu",
-    compute_type="int8",
-    cpu_threads=int(os.environ.get("WHISPER_THREADS", "4")),
-    download_root=os.environ.get("MODEL_DIR") or None,
-)
-
-
 def reply(**message):
     print(json.dumps(message), flush=True)
+
+
+GPU = os.environ.get("WHISPER_DEVICE") == "cuda"
+
+
+def load():
+    model = WhisperModel(
+        os.environ.get("WHISPER_MODEL") or "small.en",
+        device="cuda" if GPU else "cpu",
+        compute_type="auto" if GPU else "int8",  # auto: the fastest this card supports
+        cpu_threads=int(os.environ.get("WHISPER_THREADS") or "4"),
+        download_root=os.environ.get("MODEL_DIR") or None,
+    )
+    if GPU:  # some driver problems only show up on first use, so use it once now
+        list(model.transcribe(np.zeros(16000, np.float32), language="en", vad_filter=False)[0])
+    return model
+
+
+try:
+    model = load()
+except Exception as error:
+    if not GPU:
+        raise
+    reply(gpuProblem=str(error).splitlines()[0][:300] or type(error).__name__)
+    sys.exit(1)
 
 
 def transcribe(audio):
     segments, _ = model.transcribe(
         audio,
         language=os.environ.get("WHISPER_LANGUAGE", "en"),
-        beam_size=1,
+        beam_size=5 if GPU else 1,  # a GPU has time to consider more wordings
         vad_filter=True,
         condition_on_previous_text=False,
     )
@@ -41,7 +57,7 @@ def transcribe(audio):
     }
 
 
-reply(ready=True)
+reply(ready=True, device="NVIDIA GPU" if GPU else "CPU")
 while header := sys.stdin.buffer.readline():
     pcm = sys.stdin.buffer.read(int(header))
     try:

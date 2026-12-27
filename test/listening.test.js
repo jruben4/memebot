@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { VoiceReceiver } from '@discordjs/voice';
 import { Listener, RATE } from '../src/listener.js';
+import { wantsNvidia } from '../src/nvidia.js';
 import { Transcriber } from '../src/transcriber.js';
 import { arrival, notice, recent, results } from '../src/report.js';
 const OpusScript = createRequire(import.meta.url)('opusscript');
@@ -155,4 +156,34 @@ test('notices say where text goes, old speech expires, results add up', () => {
   const l = new Listener(fakeConnection(), { onClip() {}, isIgnored: () => false }); l.firstPacket = now;
   l.lost('could not decode', now + 9000); l.lost('could not decode', now + 11000); l.stop();
   assert.equal(l.stats.lostEarly, 1); assert.equal(l.stats.lostLater, 1);
+});
+
+test('nvidia: off unless asked for', () => {
+  for (const v of [undefined, '', ' ', 'void', 'none', 'false']) assert.equal(wantsNvidia(v ?? ''), false, String(v));
+  for (const v of ['all', 'GPU-7f326d12', '1']) assert.equal(wantsNvidia(v), true, v);
+});
+
+test('nvidia: uses the card when it works, and falls back to the CPU whenever it does not', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gpu-')); mkdirSync(join(dir, 'faster_whisper'));
+  writeFileSync(join(dir, 'faster_whisper', '__init__.py'), `
+import os
+from types import SimpleNamespace as S
+class WhisperModel:
+    def __init__(self, name, device, compute_type, **k):
+        self.d = device
+        if device == "cuda" and os.environ["CARD"] == "missing": raise RuntimeError("CUDA driver not found")
+    def transcribe(self, audio, **k):
+        if self.d == "cuda" and os.environ["CARD"] == "crash": os.abort()
+        return iter([S(text=f"{self.d} {k.get('beam_size')} {os.environ.get('LD_LIBRARY_PATH', '')}", no_speech_prob=0.1, avg_logprob=-0.2)]), None
+`);
+  const awake = setInterval(() => {}, 1000); // the bot's Discord connection does this in real life
+  const go = async (card, getLibrary = async () => '/libs') => {
+    const t = new Transcriber({ python: process.env.TEST_PYTHON || 'python3', env: { PYTHONPATH: dir, CARD: card }, gpu: true, getLibrary, retryMs: 50 });
+    const { text } = await t.transcribe(Buffer.alloc(100), 'x'); t.close(); return [t.device, text];
+  };
+  const [device, text] = await go('ok'); assert.equal(device, 'NVIDIA GPU'); assert.match(text, /^cuda 5 \/libs/);
+  for (const [card, lib] of [['missing'], ['crash'], ['ok', async () => { throw new Error('no internet'); }]]) {
+    const [d, words] = await go(card, lib); assert.equal(d, 'CPU', card); assert.match(words, /^cpu 1/);
+  }
+  clearInterval(awake);
 });
