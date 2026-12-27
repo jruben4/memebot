@@ -1,0 +1,228 @@
+# Meme bot
+
+Listens to a Discord voice channel, transcribes it on your server, and posts
+existing memes that fit the conversation.
+
+    voice -> Whisper (your server) -> Codex: is this funny? what to search for?
+          -> SearXNG image search -> Codex looks at 10 pictures -> best one, or none
+
+**New here?** Follow [Install from scratch](#install-from-scratch). It takes about 20 minutes.
+
+## Install from scratch
+
+### What you need
+
+- A 64-bit Intel or AMD computer (Windows, Mac or Linux) that stays on while you
+  play. No graphics card needed. Allow about 3 GB of memory and 5 GB of disk.
+- ChatGPT Plus or higher. The bot uses your plan, not paid API credits.
+- A Discord server where you have the **Manage Server** permission.
+
+You don't need to install SearXNG, Whisper, Codex or Python. They're all included.
+
+### Step 1: Install Docker
+
+- **Windows or Mac:** install [Docker Desktop](https://docs.docker.com/get-started/get-docker/) and start it.
+- **Linux:** install [Docker Engine](https://docs.docker.com/engine/install/).
+
+Then open a terminal (PowerShell on Windows) and check that this shows version
+2.23.1 or newer:
+
+    docker compose version
+
+### Step 2: Create your Discord bot
+
+Each install needs its own bot. Two copies can't share a token.
+
+1. Go to https://discord.com/developers/applications and choose **New Application**.
+   Give it a name.
+2. Open the **Bot** page, choose **Reset Token**, and copy the token. Treat it like a
+   password: anyone who has it controls your bot. No "Privileged Gateway Intents"
+   are needed.
+3. Open the **OAuth2** page and find **URL Generator**.
+   - Under **Scopes**, tick `bot` and `applications.commands`.
+   - Under **Bot Permissions**, tick **View Channels**, **Send Messages**,
+     **Attach Files**, **Add Reactions**, **Read Message History** and **Connect**.
+4. Copy the link at the bottom, open it in your browser, and add the bot to your
+   server. It will show as offline until step 4.
+
+### Step 3: Download the compose file and add your token
+
+On Linux or Mac:
+
+    mkdir memebot && cd memebot
+    curl -fO https://raw.githubusercontent.com/jruben4/memebot/main/compose.yaml
+    nano .env
+
+On Windows, in PowerShell:
+
+    mkdir memebot; cd memebot
+    curl.exe -fO https://raw.githubusercontent.com/jruben4/memebot/main/compose.yaml
+    notepad .env
+
+Put this one line in the `.env` file, with your token after the `=`, and save it.
+Don't add quotes or spaces.
+
+    DISCORD_TOKEN=your-token-here
+
+### Step 4: Start it
+
+In the same folder:
+
+    docker compose up -d
+    docker compose logs -f memebot
+
+The first start downloads about 500 MB for speech-to-text. Wait for these two lines,
+then press Ctrl+C to stop watching the log. The bot keeps running.
+
+    memebot ... signed in to Discord as ...
+    Whisper is ready
+
+A warning about "unauthenticated requests to the HF Hub" is normal.
+
+### Step 5: Sign in to ChatGPT
+
+1. In ChatGPT, open **Settings > Security** and turn on **device code login**.
+2. Run this, open the link it shows, and enter the one-time code:
+
+        docker exec -it memebot codex login --device-auth
+
+3. Check that it worked:
+
+        docker exec memebot codex login status
+
+You only do this once, unless the login expires. It's stored in the `memebot-data`
+volume, so treat that like a password.
+
+### Step 6: Try it
+
+1. In Discord, run `/memes channel` and pick where memes should go.
+2. Join a voice channel and run `/memes start`.
+3. Talk for 20 seconds about something ridiculous, then run `/memes now`.
+4. Open http://localhost:8095 on the same computer to see what the bot heard and why it
+   picked what it did.
+
+**Tell people it's there.** The bot posts a notice when it starts listening. Recording or
+transcription rules vary by place, so make sure everyone in the channel is fine with it.
+
+### If something goes wrong
+
+| Problem | Try this |
+|---|---|
+| `/memes` doesn't appear in Discord | Press Ctrl+R in Discord. If it's still missing, invite the bot again with both scopes ticked |
+| "Could not sign in to Discord" in the log | The token in `.env` is wrong or was reset. Fix it, then run `docker compose up -d` |
+| "Codex isn't signed in" | Repeat step 5 |
+| The bot says it needs permissions | Give it the permissions from step 2 in that channel's settings |
+| It never posts anything | Open the live page and look at **What the bot is doing**, or run `/memes picky 5` |
+| `configs` or `content` error when starting | Docker Compose is too old. Update Docker |
+| Port 8095 is already in use | Add `LIVE_PAGE_PORT=8096` to `.env`, then run `docker compose up -d` |
+
+## Updating, moving and options
+
+**Update:** in the memebot folder, run `docker compose pull && docker compose up -d`.
+On older Windows PowerShell, run the two commands one at a time.
+
+**Open the live page from other devices at home:** add `LIVE_PAGE_ADDRESS=0.0.0.0` to
+`.env` and run `docker compose up -d`. The page has no password, so never do this on a
+rented or internet-facing server.
+
+**Use a SearXNG you already run:** set `SEARXNG_URL` in `.env`. Its `settings.yml` must
+list `json` under `search: formats:`.
+
+**Move to another computer:** the settings, history and logins are in the `memebot-data`
+volume. A new computer starts fresh unless you copy that volume. Stop the old bot first
+if you reuse its token.
+
+All the options are in [.env.example](.env.example).
+
+## Installing on Unraid
+
+This way you get a normal Unraid container with an Edit page. You need SearXNG running
+already; it's in Community Applications.
+
+1. Do step 2 above. Then download this repo as a ZIP, put its contents in
+   `/mnt/user/appdata/memebot`, add a `.env` file as in step 3, and run:
+
+        bash /mnt/user/appdata/memebot/install-unraid-template.sh
+
+2. Go to **Docker > Add Container**, choose the **memebot** template, set the
+   SearXNG address and press **Apply**. SearXNG's `settings.yml` must list `json`
+   under `search: formats:`.
+
+To update, copy in the new files, run the script again, then click
+**memebot > Edit** and press **Apply**. **Force update** won't work, because the
+image is built on your server. The Codex login is in the `data` folder, so your appdata
+backups contain it. Sign in to ChatGPT as in step 5.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/memes start` | Joins your voice channel and starts finding memes |
+| `/memes now` | Looks for a meme about the last 2 minutes right away |
+| `/memes channel` | Sets where memes go (needs Manage Server) |
+| `/memes ignoreme` | Opts you out of transcription, or back in |
+| `/memes picky` | Sets how funny a meme must be, from 1 to 10 (needs Manage Server). Starts at 7 |
+| `/memes relearn` | Starts learning your taste from scratch (needs Manage Server) |
+| `/memes stop` | Leaves the voice channel |
+
+React 👍 or 👎 to teach the bot your group's taste. Anyone can press **Remove**
+on a meme, which also counts as a 👎.
+
+## Live page
+
+Open http://localhost:8095, or **WebUI** on Unraid's Docker tab. It shows:
+
+- **Live:** the last 2 minutes of transcript, what the bot is searching for, and
+  the session's numbers.
+- **History:** every day's sessions with their results, and each posted meme with
+  the reason it was picked and its votes. Click a day to open or close it.
+
+Each meme has **Details**, and each session has **Diagnostics** and **Every check**,
+including the checks that posted nothing and why. **Download this day's debug
+report** gives you all of it in one file with people's names removed.
+
+History is kept for good in `history`, in the same place as the login: one small file per day, plus the
+pictures. To delete a day, stop the container and delete its `.json` file. The
+pictures are in `history/memes`.
+
+It has no password, so anyone on your home network can open it. Don't forward its
+port. It only answers to an IP address or a local name, so it won't work through a
+public domain.
+
+## Tuning
+
+Change values in `.env` and run `docker compose up -d`, or on Unraid use
+**memebot > Edit**.
+
+- **Not funny enough, or too quiet:** raise or lower `/memes picky`. Each meme's score is
+  in the history, so compare scores with votes to find your number
+- **Too many or too few memes:** `MINUTES_BETWEEN_MEMES`, `CHECK_SECONDS`, `MIN_NEW_WORDS`
+- **Memes don't fit:** try `CODEX_MODEL=gpt-6.1-terra` (uses more of your allowance)
+- **Learned the wrong taste:** run `/memes relearn`
+- **Misheard words:** `WHISPER_MODEL=medium.en` (slower)
+- **Clips skipped:** `WHISPER_MODEL=base.en` (faster, less accurate)
+
+## Privacy
+
+Audio stays in memory on your server. The last 2 minutes of text go to OpenAI
+through Codex, with speakers shown as "Person 1", "Person 2". Names people say
+aloud are still in that text. Short search phrases go to the search engines
+SearXNG uses. Transcripts are erased after 2 minutes and never written to disk.
+
+The bot does save: posted memes, a one-sentence reason for each, vote totals (not
+who voted), session results including each person's name and clip count, search phrases and
+other debugging details for every check, opt-outs,
+and the chosen channel. The reason is written by the AI, which is told not to quote
+or name anyone. `/memes ignoreme` also removes that person from saved results.
+
+## Remove it
+
+    docker exec memebot codex logout
+    docker compose down --volumes
+
+On Unraid, run the first command, remove the container on the Docker tab, and
+delete `/mnt/user/appdata/memebot`.
+
+## Tests
+
+    npm ci && npm test            # needs Python with numpy, and openssl

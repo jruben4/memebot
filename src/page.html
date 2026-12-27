@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>memebot live</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f6f4; --card:#fff; --ink:#1d1f23; --dim:#62666e; --line:#e2e2de; --on:#16794a; --off:#8a6100; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#15171a; --card:#1e2125; --ink:#eceef0; --dim:#a0a6ae; --line:#30343a; --on:#5fd39a; --off:#e3b341; } }
+  * { box-sizing: border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+  main { max-width:1080px; margin:0 auto; padding:24px 20px 48px }
+  header { display:flex; flex-wrap:wrap; gap:4px 16px; align-items:baseline; margin-bottom:20px }
+  h1 { font-size:22px; margin:0 } h2 { font-size:15px; margin:0 0 10px }
+  #status { color:var(--off); font-weight:600 } #status.on { color:var(--on) }
+  .cols { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:16px } @media (max-width:760px) { .cols { grid-template-columns:minmax(0,1fr) } }
+  .wide + .cols { margin-top:32px } .wide + .learned, .learned + .learned { margin-top:16px } .learned { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) } .learned section { min-height:0 }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; min-height:180px }
+  ol { list-style:none; margin:0; padding:0 } li { padding:7px 0; border-top:1px solid var(--line); overflow-wrap:anywhere } li:first-child { border:0 }
+  time { color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; margin-right:8px } b { margin-right:6px }
+  dl { margin:0; display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 20px } dt { color:var(--dim) } dd { margin:0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+  .wide { min-height:0; margin-top:16px }
+  @media (max-width:560px) { dl { grid-template-columns:minmax(0,1fr); gap:0 } dd { margin-bottom:8px } }
+  #sessions:not(:empty) + #taste { margin-top:16px }
+  .next { margin:0 0 8px; font-weight:600 }
+  .big { font-size:18px; margin:32px 0 10px }
+  details { background:var(--card); border:1px solid var(--line); border-radius:10px; margin-top:10px }
+  summary { cursor:pointer; padding:12px 18px; font-weight:600 } summary span { color:var(--dim); font-weight:400; margin-left:8px }
+  summary:focus-visible, a:focus-visible { outline:2px solid var(--on); outline-offset:2px; border-radius:6px }
+  .body { padding:0 18px 16px } .session { border-top:1px solid var(--line); padding-top:14px; margin-top:14px } .session:first-child { margin-top:0 }
+  .session h3 { font-size:15px; margin:0 0 10px } .session details { margin-top:12px } .session summary { padding:8px 14px; font-weight:400 } .session dl { padding:0 14px 12px }
+  .memes { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:14px; align-items:start }
+  figure { margin:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; display:flex; flex-direction:column }
+  figure img { width:100%; height:220px; object-fit:contain; background:var(--bg); display:block }
+  figcaption { padding:10px 12px; display:grid; gap:4px; overflow-wrap:anywhere } figcaption small { color:var(--dim); font-size:13px } a { color:inherit }
+  .session dl { overflow-x:auto } .session dt { max-width:300px; overflow-wrap:anywhere } .checks { padding:0 14px 12px } .checks details { margin-top:8px }
+  figure details { border:0; border-top:1px solid var(--line); border-radius:0; margin:0 !important } figure dl { grid-template-columns:minmax(0,1fr); gap:0; font-size:14px } figure dd { margin-bottom:8px }
+  .empty, footer { color:var(--dim) } footer { margin-top:20px; font-size:14px }
+</style>
+<main>
+  <header><h1>memebot</h1><span id="status" role="status">Connecting…</span></header>
+  <div id="sessions"></div>
+  <div id="taste"></div>
+  <h2 class="big">History</h2>
+  <div id="history"></div>
+  <footer>Transcripts are erased after 2 minutes and never saved. Memes, reasons, votes and session results are kept.</footer>
+</main>
+<script>
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const clock = (at) => el('time', {}, new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }));
+  const list = (items, empty, row) => items.length ? el('ol', {}, ...[...items].reverse().map((i) => el('li', {}, clock(i.at), ...row(i)))) : el('p', { className: 'empty' }, empty);
+  const numbers = (title, s) => el('section', { className: 'wide' }, el('h2', {}, title), el('dl', {}, ...s.results.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
+  const ballots = (memes, empty) => memes.length ? el('ol', {}, ...memes.map((m) => el('li', {}, el('time', {}, `👍 ${m.up}  👎 ${m.down}`), m.about))) : el('p', { className: 'empty' }, empty);
+  const learned = (t, many) => el('div', { className: 'cols learned' },
+    el('section', {}, el('h2', {}, many ? `Liked in ${t.server}` : 'Memes your group liked'), ballots(t.liked, 'None yet.')),
+    el('section', {}, el('h2', {}, many ? `Disliked in ${t.server}` : 'Memes that flopped'), ballots(t.disliked, 'None yet.')));
+  const rows = (list) => el('dl', {}, ...list.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+  const fold = (key, title, ...body) => { const d = el('details', {}, el('summary', {}, title), ...body); d.dataset.key = key; return d; };
+  const status = document.getElementById('status'), box = document.getElementById('sessions');
+  const say = (text, on = false) => { if (status.textContent !== text) status.textContent = text; status.className = on ? 'on' : ''; };
+  // History: each day loads when it's opened, and open days refresh when something changes.
+  let seen = 0;
+  const days = new Map();
+  const get = async (path) => { const r = await fetch(path); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const time = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const card = (m) => el('figure', {},
+    el('img', { src: `meme/${m.file}`, alt: m.about || m.title, loading: 'lazy' }),
+    el('figcaption', {}, el('div', {}, m.why || m.about || m.title), el('div', {}, `👍 ${m.up}  👎 ${m.down}${m.score ? `  ·  funny ${m.score}/10` : ''}`),
+      el('small', {}, `${time(m.at)}${m.why && m.about ? ` · ${m.about}` : ''} · `, el('a', { href: m.source, target: '_blank', rel: 'noopener noreferrer' }, 'source'), m.removed ? ' · removed from Discord' : '')),
+    m.details ? fold(m.id, 'Details', rows(m.details)) : '');
+  const past = (s) => el('div', { className: 'session' },
+    el('h3', {}, `${s.voice}, ${time(s.startedAt)} to ${time(s.lastSeen)}`),
+    s.memes.length ? el('div', { className: 'memes' }, ...s.memes.map(card)) : el('p', { className: 'empty' }, 'No memes posted.'),
+    fold(`${s.startedAt} results`, 'Session results', rows(s.results)),
+    fold(`${s.startedAt} diagnostics`, 'Diagnostics', rows(s.diagnostics)),
+    s.checks.length ? fold(`${s.startedAt} checks`, `Every check (${s.checks.length})`, el('div', { className: 'checks' },
+      ...[...s.checks].reverse().map((c) => fold(`check ${c.at}`, `${new Date(c.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${c.outcome}`, rows(c.rows))))) : '');
+  async function fill(day) {
+    const sessions = await get(`history/${day.id}`);
+    const text = JSON.stringify(sessions);
+    if (text === day.text) return;
+    day.text = text;
+    const open = new Set([...day.body.querySelectorAll('details[open]')].map((d) => d.dataset.key));
+    day.body.replaceChildren(...sessions.map(past),
+      el('p', {}, el('a', { href: `report/${day.id}` }, "Download this day's debug report"), el('small', { className: 'empty' }, ' (names removed)')));
+    for (const d of day.body.querySelectorAll('details')) d.open = open.has(d.dataset.key);
+  }
+  async function loadHistory() {
+    try {
+      const index = await get('history');
+      const list = document.getElementById('history');
+      if (!index.length) { list.replaceChildren(el('p', { className: 'empty' }, 'Nothing yet. Finished sessions will show up here.')); return; }
+      index.forEach(({ day: id, sessions, memes }, i) => {
+        if (!days.has(id)) {
+          const body = el('div', { className: 'body' }), count = el('span');
+          const [y, m, d] = id.split('-');
+          const box = el('details', {}, el('summary', {}, new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }), count), body);
+          const day = { id, box, body, count };
+          box.addEventListener('toggle', () => { if (box.open) fill(day).catch(() => {}); });
+          days.set(id, day);
+          if (i === 0) box.open = true; // the newest day starts open
+        }
+        days.get(id).count.textContent = `${plural(sessions, 'session')}, ${plural(memes, 'meme')}`;
+      });
+      const wanted = index.map(({ day }) => days.get(day).box);
+      if (wanted.length !== list.children.length || wanted.some((b, i) => b !== list.children[i])) list.replaceChildren(...wanted);
+      await Promise.all([...days.values()].filter((d) => d.box.open).map(fill));
+    } catch { seen = 0; } // try again on the next update
+  }
+  const events = new EventSource('events');
+  events.onmessage = ({ data }) => {
+    const { ready, sessions, taste, version } = JSON.parse(data);
+    if (!sessions.length) say('Not listening. Run /memes start in Discord.');
+    else if (!ready) say('Loading the speech model…');
+    else say('Listening in ' + sessions.map((s) => s.voice).join(', '), true);
+    box.replaceChildren(...sessions.flatMap((s) => [el('div', { className: 'cols' },
+      el('section', {}, el('h2', {}, sessions.length > 1 ? `Transcript: ${s.server}, ${s.voice}` : 'Transcript'),
+        list(s.lines, 'Waiting for someone to talk…', (l) => [el('b', {}, l.name), l.text])),
+      el('section', {}, el('h2', {}, 'What the bot is doing'),
+        el('p', { className: 'next' }, typeof s.waiting === 'string' ? s.waiting : `${s.waiting.reason === 'gap' ? 'Pausing after the last meme. Next check' : 'Next check'} at ${new Date(s.waiting.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}.`),
+        el('p', { className: 'empty' }, `Memes need a funny score of ${s.minScore}/10. Change it with /memes picky.`),
+        list(s.notes, 'Nothing in the last 2 minutes.', (n) => [n.text]))), numbers('This session', s)]));
+    document.getElementById('taste').replaceChildren(...taste.map((t) => learned(t, taste.length > 1)));
+    if (version !== seen) { seen = version; loadHistory(); }
+  };
+  // Clear old speech from the screen if the bot goes away.
+  events.onerror = () => { say('Lost contact with the bot. Reconnecting…'); box.replaceChildren(); seen = 0; };
+</script>
+</html>

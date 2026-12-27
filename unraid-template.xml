@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>memebot</Name>
+  <Repository>memebot:latest</Repository>
+  <Registry/>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support/>
+  <Project/>
+  <Overview>Discord bot that listens to a voice channel, transcribes it on this server, and posts existing memes that fit the conversation.&#xD;
+&#xD;
+The image is built on this server, not downloaded. To update it, copy in the new files and run: bash /mnt/user/appdata/memebot/install-unraid-template.sh  and then edit this container and press Apply.&#xD;
+&#xD;
+Sign Codex in with: docker exec -it memebot codex login --device-auth&#xD;
+&#xD;
+The Discord token is read from /mnt/user/appdata/memebot/.env, so it isn't stored in this template.</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon/>
+  <ExtraParams>--env-file=/mnt/user/appdata/memebot/.env --init --cpus=6 --memory=3g --cap-drop=ALL --security-opt=no-new-privileges:true --restart=unless-stopped</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Shell>bash</Shell>
+  <Config Name="Live page" Target="8080" Default="8095" Mode="tcp" Description="Live transcript and meme history. Keep it on your home network: it has no password." Type="Port" Display="always" Required="false" Mask="false">8095</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/memebot/data" Mode="rw" Description="Speech model, Codex login and settings. Treat it as private: it holds your ChatGPT login." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/memebot/data</Config>
+  <Config Name="SearXNG address" Target="SEARXNG_URL" Default="http://YOUR-SERVER:8080" Mode="" Description="Used to search for meme images." Type="Variable" Display="always" Required="true" Mask="false">http://YOUR-SERVER:8080</Config>
+  <Config Name="Minutes between memes" Target="MINUTES_BETWEEN_MEMES" Default="2" Mode="" Description="The shortest time between automatic memes." Type="Variable" Display="always" Required="false" Mask="false">2</Config>
+  <Config Name="Seconds between checks" Target="CHECK_SECONDS" Default="90" Mode="" Description="How often to look for a joke. At least 30. Lower uses more of your ChatGPT allowance." Type="Variable" Display="always" Required="false" Mask="false">90</Config>
+  <Config Name="Minimum new words" Target="MIN_NEW_WORDS" Default="25" Mode="" Description="How much new talk there must be before checking." Type="Variable" Display="always" Required="false" Mask="false">25</Config>
+  <Config Name="Codex model" Target="CODEX_MODEL" Default="gpt-6-luna" Mode="" Description="gpt-6-luna uses the least allowance. gpt-6.1-terra may choose better memes but uses more." Type="Variable" Display="always" Required="false" Mask="false">gpt-6-luna</Config>
+  <Config Name="Speech model" Target="WHISPER_MODEL" Default="small.en" Mode="" Description="base.en is faster, small.en is balanced, medium.en is more accurate but slower." Type="Variable" Display="always" Required="false" Mask="false">small.en</Config>
+  <Config Name="Speech threads" Target="WHISPER_THREADS" Default="4" Mode="" Description="CPU threads for speech-to-text." Type="Variable" Display="advanced" Required="false" Mask="false">4</Config>
+</Container>

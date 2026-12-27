@@ -1,0 +1,158 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createCipheriv, randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { VoiceReceiver } from '@discordjs/voice';
+import { Listener, RATE } from '../src/listener.js';
+import { Transcriber } from '../src/transcriber.js';
+import { arrival, notice, recent, results } from '../src/report.js';
+const OpusScript = createRequire(import.meta.url)('opusscript');
+
+const KEY = randomBytes(32);
+
+// The library's own receiver, with only the network connection faked.
+function fakeConnection(dave) {
+  const connection = { state: { status: 'ready', networking: { state: { code: 4, dave } } } };
+  connection.receiver = new VoiceReceiver(connection);
+  connection.receiver.connectionData = {
+    encryptionMode: 'aead_aes256_gcm_rtpsize', nonceBuffer: Buffer.alloc(12), secretKey: KEY,
+  };
+  return connection;
+}
+
+const speaks = (connection, userId, ssrc) => connection.receiver.onWsPacket({ op: 5, d: { user_id: userId, ssrc } });
+
+function speaker(connection, ssrc, hz) {
+  // Encode everything up front: opusscript breaks when several are in use at once.
+  const opus = new OpusScript(48000, 2, OpusScript.Application.VOIP);
+  let n = 0;
+  const packets = Array.from({ length: 160 }, () => {
+    const pcm = Buffer.alloc(960 * 4);
+    for (let i = 0; i < 960; i++) {
+      const v = Math.round(9000 * Math.sin(2 * Math.PI * hz * (n * 960 + i) / 48000));
+      pcm.writeInt16LE(v, i * 4); pcm.writeInt16LE(v, i * 4 + 2);
+    }
+    const header = Buffer.alloc(12);
+    header[0] = 0x80; header[1] = 0x78;
+    header.writeUInt16BE(n, 2); header.writeUInt32BE(n * 960, 4); header.writeUInt32BE(ssrc, 8);
+    const nonce = Buffer.alloc(12); nonce.writeUInt32BE(++n, 0);
+    const c = createCipheriv('aes-256-gcm', KEY, nonce); c.setAAD(header);
+    const body = Buffer.concat([c.update(Buffer.from(opus.encode(pcm, 960))), c.final()]);
+    return Buffer.concat([header, body, c.getAuthTag(), nonce.subarray(0, 4)]);
+  });
+  opus.delete();
+  return () => connection.receiver.onUdpMessage(packets.shift());
+}
+
+function pitch(pcm) { // zero crossings, skipping the codec's warm-up
+  let crossings = 0; const from = RATE / 10; const total = pcm.length / 2;
+  for (let i = from + 1; i < total; i++) if ((pcm.readInt16LE(i * 2) >= 0) !== (pcm.readInt16LE(i * 2 - 2) >= 0)) crossings++;
+  return crossings / 2 / ((total - from) / RATE);
+}
+
+test('eight people talking over each other become eight clean clips', async () => {
+  const connection = fakeConnection(); const clips = [];
+  const l = new Listener(connection, { onClip: (c) => clips.push(c), isIgnored: () => false, pauseMs: 200 });
+  const pitches = Object.fromEntries([...'abcdefgh'].map((id, i) => [id, 300 + i * 100]));
+  const talk = Object.entries(pitches).map(([id, hz], i) => {
+    speaks(connection, id, i + 1);
+    return speaker(connection, i + 1, hz);
+  });
+  for (let i = 0; i < 50; i++) { talk.forEach((say) => say()); await sleep(5); }
+  await sleep(400);
+  assert.deepEqual(clips.map((c) => c.userId).sort(), Object.keys(pitches));
+  for (const { userId, pcm } of clips) {
+    assert.ok(Math.abs(pcm.length / 2 / RATE - 1) < 0.05, `length ${pcm.length}`);
+    assert.ok(Math.abs(pitch(pcm) - pitches[userId]) < 15, `${userId} pitch ${pitch(pcm)}`);
+  }
+  // The first speaker can be heard again after a pause.
+  for (let i = 0; i < 30; i++) talk[0]();
+  await sleep(400);
+  assert.equal(clips.length, 9);
+  l.stop();
+});
+
+test('drops still-encrypted audio until the handshake finishes', async () => {
+  const session = { ready: false };
+  const connection = fakeConnection({ protocolVersion: 1, session, decrypt: (p) => p }); const clips = [];
+  const l = new Listener(connection, { onClip: (c) => clips.push(c), isIgnored: () => false, pauseMs: 100 });
+  speaks(connection, 'a', 1); const a = speaker(connection, 1, 300);
+  for (let i = 0; i < 50; i++) a();
+  await sleep(200);
+  assert.equal(clips.length, 0); assert.equal(l.stats.lostEarly, 50);
+  session.ready = true;
+  for (let i = 0; i < 50; i++) a();
+  await sleep(200);
+  assert.equal(clips.length, 1);
+  l.stop();
+});
+
+test('hears someone again after decryption failures close their stream', async () => {
+  let broken = true;
+  const connection = fakeConnection({ protocolVersion: 1, session: { ready: true }, decrypt: (p) => { if (broken) throw new Error('nope'); return p; } });
+  const clips = [];
+  const l = new Listener(connection, { onClip: (c) => clips.push(c), isIgnored: () => false, pauseMs: 100 });
+  speaks(connection, 'a', 1); const a = speaker(connection, 1, 300);
+  a(); await sleep(200); broken = false;
+  for (let i = 0; i < 50; i++) a();
+  await sleep(200);
+  assert.equal(clips.length, 1);
+  l.stop();
+});
+
+test('ignores opted-out people, unknown speakers, and everything after stop', async () => {
+  const connection = fakeConnection(); const clips = []; const ignored = new Set(['a']);
+  const l = new Listener(connection, { onClip: (c) => clips.push(c), isIgnored: (id) => ignored.has(id), pauseMs: 100 });
+  speaks(connection, 'a', 1); speaks(connection, 'b', 2);
+  const [a, b, stranger] = [1, 2, 3].map((s) => speaker(connection, s, 300));
+  for (let i = 0; i < 50; i++) { a(); b(); stranger(); }
+  l.forget('b'); // opting out mid-sentence throws the sentence away
+  await sleep(200);
+  assert.equal(clips.length, 0); assert.equal(l.stats.unknownSpeaker, 50);
+  l.stop(); ignored.clear();
+  for (let i = 0; i < 50; i++) a();
+  await sleep(200);
+  assert.equal(clips.length, 0);
+});
+
+test('splits a long monologue', async () => {
+  const connection = fakeConnection(); const clips = [];
+  const l = new Listener(connection, { onClip: (c) => clips.push(c), isIgnored: () => false, pauseMs: 100, maxSeconds: 1 });
+  speaks(connection, 'a', 1); const a = speaker(connection, 1, 300);
+  for (let i = 0; i < 125; i++) a();
+  await sleep(200);
+  assert.equal(clips.length, 3);
+  l.stop();
+});
+
+test('transcriber: order, filtering, falling behind, errors', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stub-')); mkdirSync(join(dir, 'faster_whisper'));
+  writeFileSync(join(dir, 'faster_whisper', '__init__.py'), `
+from types import SimpleNamespace as S
+class WhisperModel:
+    def __init__(self, *a, **k): pass
+    def transcribe(self, audio, **k):
+        if len(audio) == 7: raise ValueError("bad")
+        return iter([S(text=f" {len(audio)}", no_speech_prob=0.1, avg_logprob=-0.2), S(text="Thanks for watching!", no_speech_prob=0.9, avg_logprob=-0.2)]), None
+`);
+  const t = new Transcriber({ python: process.env.TEST_PYTHON || 'python3', maxWaiting: 3, env: { PYTHONPATH: dir } });
+  const r = await Promise.all([10, 20, 30, 7, 50].map((n) => t.transcribe(Buffer.alloc(n * 2), 'x')));
+  assert.deepEqual(r.map((x) => x.dropped ? 'dropped' : x.error ?? x.text), ['dropped', 'dropped', '30', 'ValueError', '50']);
+  const { score, rejected, waitMs, workMs } = r[2]; assert.deepEqual([score, rejected], [-0.2, 1]); assert.ok(waitMs >= 0 && workMs >= 0);
+  t.close();
+});
+
+test('notices say where text goes, old speech expires, results add up', () => {
+  const now = Date.now();
+  assert.match(notice({ voiceId: '1' }), /OpenAI.*watched live/); assert.match(arrival({ voiceId: '1', userId: '2' }), /OpenAI/);
+  assert.equal(recent([{ at: now - 121000 }, { at: now }], now).length, 1);
+  const rows = Object.fromEntries(results({ audio: { packets: 200, lostEarly: 2, lostLater: 3, unknownSpeaker: 0 }, people: [{ name: 'A', clips: 1 }, { name: 'B', clips: 2 }], delay: { average: 2000, worst: 3000 }, dropped: 0, errors: 0, posted: 1 }));
+  assert.deepEqual(rows, { 'Memes posted': '1', A: '1 clip understood', B: '2 clips understood', 'Delay after someone stops talking': '2.0s average, 3.0s worst', 'Audio lost in the first 10 seconds': '2 of 200 packets (1.0%)', 'Audio lost after that': '3 of 200 packets (1.5%)' });
+  const l = new Listener(fakeConnection(), { onClip() {}, isIgnored: () => false }); l.firstPacket = now;
+  l.lost('could not decode', now + 9000); l.lost('could not decode', now + 11000); l.stop();
+  assert.equal(l.stats.lostEarly, 1); assert.equal(l.stats.lostLater, 1);
+});

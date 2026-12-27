@@ -1,0 +1,242 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, PermissionFlagsBits as P, SlashCommandBuilder,
+} from 'discord.js';
+import { Codex } from './codex.js';
+import { LOOK_AT } from './director.js';
+import { History, thumb } from './history.js';
+import { arrival, notice } from './report.js';
+import { REMOVE_ID, Session } from './session.js';
+import { DEFAULT_PICKY, Store } from './store.js';
+import { Transcriber } from './transcriber.js';
+import { Web } from './web.js';
+
+for (const name of ['DISCORD_TOKEN', 'SEARXNG_URL']) {
+  if (process.env[name]) continue;
+  console.error(`${name} is empty. Set it in the .env file.`);
+  process.exit(1);
+}
+const number = (name, fallback) => {
+  const value = Number(process.env[name] || fallback);
+  if (Number.isFinite(value) && value >= 0) return value;
+  console.error(`${name} must be a number.`);
+  return process.exit(1);
+};
+const pace = {
+  checkMs: Math.max(30, number('CHECK_SECONDS', 90)) * 1000,
+  gapMs: number('MINUTES_BETWEEN_MEMES', 2) * 60000,
+  minWords: number('MIN_NEW_WORDS', 25),
+};
+const DATA = process.env.DATA_DIR || './data';
+const LOGIN = '`docker exec -it memebot codex login --device-auth`';
+
+const command = new SlashCommandBuilder().setName('memes').setDescription('Finds memes that fit your voice chat')
+  .addSubcommand((s) => s.setName('start').setDescription('Join your voice channel and start finding memes'))
+  .addSubcommand((s) => s.setName('stop').setDescription('Leave the voice channel'))
+  .addSubcommand((s) => s.setName('now').setDescription('Find a meme for the last couple of minutes right now'))
+  .addSubcommand((s) => s.setName('ignoreme').setDescription('Stop (or resume) transcribing you'))
+  .addSubcommand((s) => s.setName('picky').setDescription(`How funny a meme must be to get posted (starts at ${DEFAULT_PICKY}, needs Manage Server)`)
+    .addIntegerOption((o) => o.setName('score').setDescription('1 posts nearly anything, 10 almost nothing').setRequired(true).setMinValue(1).setMaxValue(10)))
+  .addSubcommand((s) => s.setName('relearn').setDescription('Forget what votes have taught me so far (needs Manage Server)'))
+  .addSubcommand((s) => s.setName('channel').setDescription('Choose where memes are posted (needs Manage Server)')
+    .addChannelOption((o) => o.setName('channel').setDescription('Text channel').setRequired(true).addChannelTypes(ChannelType.GuildText)));
+
+const store = new Store(DATA);
+const history = new History(store);
+const codex = new Codex({ home: join(DATA, 'codex') });
+const transcriber = new Transcriber();
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessageReactions],
+  partials: [Partials.Message, Partials.Reaction, Partials.User], // so votes on older memes still arrive
+  allowedMentions: { parse: [] },
+});
+const sessions = new Map(); // guildId -> Session
+const starting = new Set();
+const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
+const deps = {
+  transcriber, codex, store, history, pace,
+  setup: { // saved with each session, so results can be compared after changes
+    version,
+    'AI model': codex.model,
+    'speech model': process.env.WHISPER_MODEL || 'small.en',
+    threads: process.env.WHISPER_THREADS || '4',
+    'check every': `${pace.checkMs / 1000}s`,
+    gap: `${pace.gapMs / 60000} min`,
+    'new words': pace.minWords,
+    'pictures compared': LOOK_AT,
+  },
+  isBot: (id) => client.users.cache.get(id)?.bot,
+  onEnd: (session) => { if (sessions.get(session.guild.id) === session) sessions.delete(session.guild.id); },
+};
+
+const web = new Web(() => ({
+  ready: transcriber.ready, sessions: [...sessions.values()].map((s) => s.view()),
+  taste: client.guilds.cache.map((g) => ({ server: g.name, ...history.taste(g.id) })).filter((t) => t.liked.length || t.disliked.length),
+  version: history.version,
+}), history)
+  .listen(number('WEB_PORT', 8080));
+
+const missing = (channel, me) => (channel.permissionsFor(me)?.has([P.ViewChannel, P.SendMessages, P.AttachFiles]) ? ''
+  : `I need View Channel, Send Messages and Attach Files in <#${channel.id}>.`);
+
+async function start(interaction) {
+  const { guild, guildId } = interaction;
+  const voice = interaction.member.voice?.channel;
+  if (!voice) return 'Join a voice channel first, then run this again.';
+  if (sessions.has(guildId) || starting.has(guildId)) return "I'm already listening in this server.";
+  starting.add(guildId);
+  try {
+    const { me } = guild.members;
+    if (!voice.permissionsFor(me)?.has([P.ViewChannel, P.Connect])) return `I need permission to view and connect to <#${voice.id}>.`;
+    const chosen = store.channels[guildId];
+    const channel = chosen ? await guild.channels.fetch(chosen).catch(() => null) : interaction.channel;
+    if (!channel) return "I can't find the channel memes are set to go to. Pick another with `/memes channel`.";
+    const problem = missing(channel, me);
+    if (problem) return problem;
+
+    if (!await codex.signedIn()) return `Codex isn't signed in to ChatGPT yet. On the server, run ${LOGIN}, then try again.`;
+
+    // Tell everyone before listening, never after.
+    const message = await channel.send(notice({ voiceId: voice.id }));
+    const session = new Session({ voice, message, deps });
+    sessions.set(guildId, session);
+    try {
+      await session.connected();
+    } catch {
+      if (session.stopped) return 'I stopped before I finished connecting.';
+      await session.stop("I couldn't connect to the voice channel.");
+      return "I couldn't connect. Check the bot's log.";
+    }
+    return `I'm listening. Memes will go to <#${channel.id}>.`;
+  } finally {
+    starting.delete(guildId);
+  }
+}
+
+async function stop({ guildId }) {
+  const session = sessions.get(guildId);
+  await session?.stop();
+  return session ? 'Stopped. The results are on the live page.' : "I'm not listening right now.";
+}
+
+async function now({ guildId }) {
+  const session = sessions.get(guildId);
+  if (!session) return "I'm not listening right now. Use `/memes start` first.";
+  if (session.looking) return "I'm already looking for one.";
+  if (!session.lines.length) return "I haven't heard anything in the last 2 minutes.";
+  try {
+    return await session.look({ force: true }) ? 'Posted one.' : "I couldn't find one that fit.";
+  } catch (e) {
+    return /usage limit/i.test(e.message) ? 'The ChatGPT allowance is used up for now.' : "That didn't work. Check the bot's log.";
+  }
+}
+
+async function ignoreMe({ user }) {
+  const optingOut = !store.ignored.has(user.id);
+  store.setIgnored(user.id, optingOut);
+  if (optingOut) {
+    for (const session of sessions.values()) session.forgetPerson(user.id);
+    history.forgetPerson(user.id);
+  }
+  return optingOut
+    ? "Done. I won't transcribe you, now or in later sessions, and I've taken your name out of the saved history. Run this again to undo it."
+    : "You're back in. I'll transcribe you when I'm listening.";
+}
+
+async function channel(interaction) {
+  if (!interaction.memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
+  const chosen = interaction.options.getChannel('channel');
+  const problem = missing(chosen, interaction.guild.members.me);
+  if (problem) return problem;
+  store.setChannel(interaction.guildId, chosen.id);
+  return `Memes will go to <#${chosen.id}>.${sessions.has(interaction.guildId) ? ' That takes effect the next time I start.' : ''}`;
+}
+
+async function relearn({ guildId, memberPermissions }) {
+  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
+  store.relearn(guildId);
+  history.version++;
+  return "Done. I'll ignore votes on every meme up to now and learn your taste from scratch. The history stays on the live page.";
+}
+
+async function picky({ guildId, memberPermissions, options }) {
+  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
+  const before = store.picky[guildId] ?? DEFAULT_PICKY;
+  const score = options.getInteger('score');
+  store.setPicky(guildId, score);
+  return `Memes now need to score at least ${score} out of 10 (it was ${before}). This takes effect right away.`;
+}
+
+const handlers = { start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
+
+client.on(Events.InteractionCreate, async (interaction) => {
+  if (!interaction.inCachedGuild()) return;
+  try {
+    if (interaction.isButton() && interaction.customId === REMOVE_ID) {
+      await interaction.deferUpdate();
+      await interaction.deleteReply(); // the message the button is on
+      history.removed(interaction.guildId, interaction.message.id);
+    } else if (interaction.isChatInputCommand() && interaction.commandName === 'memes') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await interaction.editReply(await handlers[interaction.options.getSubcommand()](interaction));
+    }
+  } catch (e) {
+    console.error('Command failed:', e);
+    if (interaction.isChatInputCommand()) await interaction.editReply("Something went wrong. Check the bot's log.").catch(() => {});
+  }
+});
+
+const onVote = (change) => (reaction, user) => {
+  const { guildId, id } = reaction.message;
+  const direction = thumb(reaction.emoji.name);
+  if (!guildId || !direction || user.id === client.user.id || user.bot) return;
+  history.vote(guildId, id, direction, change);
+};
+client.on(Events.MessageReactionAdd, onVote(1));
+client.on(Events.MessageReactionRemove, onVote(-1));
+
+client.on(Events.VoiceStateUpdate, (before, after) => {
+  const session = sessions.get(after.guild.id);
+  if (!session || before.channelId === after.channelId) return;
+  if (after.id === client.user.id) {
+    // Moved by an admin: people there haven't seen the notice, so stop.
+    if (after.channelId && after.channelId !== session.voice.id) session.stop('I was moved to another channel, so I stopped.');
+    return;
+  }
+  if (after.channelId === session.voice.id && !after.member?.user.bot && !store.ignored.has(after.id)) {
+    session.message.channel.send({
+      content: arrival({ userId: after.id, voiceId: session.voice.id }),
+      allowedMentions: { users: [after.id] },
+    }).catch(logError('Could not notify a new arrival'));
+  }
+  if (!session.voice.members.some((m) => !m.user.bot)) session.stop('Everyone left, so I did too.');
+});
+
+const register = (guild) => guild.commands.set([command]).catch(logError('Could not add the /memes command'));
+client.on(Events.GuildCreate, register);
+client.once(Events.ClientReady, async (c) => {
+  console.log(`memebot ${version} signed in to Discord as ${c.user.tag}`);
+  c.guilds.cache.forEach(register);
+  console.log(await codex.signedIn() ? 'Codex is signed in' : `Codex is NOT signed in. Run: ${LOGIN.replaceAll('`', '')}`);
+});
+client.on(Events.Error, logError('Discord'));
+
+let quitting = false;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, async () => {
+    if (quitting) return;
+    quitting = true;
+    await Promise.all([...sessions.values()].map((s) => s.stop('The bot was shut down.')));
+    web.close();
+    transcriber.close();
+    await client.destroy();
+    process.exit(0);
+  });
+}
+
+client.login(process.env.DISCORD_TOKEN).catch((e) => {
+  console.error(`Could not sign in to Discord: ${e.message}`);
+  process.exit(1);
+});

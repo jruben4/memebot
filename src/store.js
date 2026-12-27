@@ -1,0 +1,59 @@
+// Small settings files. Transcripts are never saved.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const DEFAULT_PICKY = 7;
+
+export class Store {
+  constructor(dir) {
+    this.dir = dir;
+    mkdirSync(dir, { recursive: true });
+    // A damaged file throws here on purpose: a lost opt-out list must not
+    // quietly opt everyone back in.
+    this.ignored = new Set(this.read('ignored.json', []));
+    this.channels = this.read('channels.json', {});
+    this.posted = new Set(this.read('posted.json', []));
+    this.picky = this.read('picky.json', {}); // guildId -> lowest funny score worth posting
+    this.relearned = this.read('relearned.json', {}); // guildId -> ignore votes on memes before this time
+  }
+
+  read(name, fallback) {
+    try {
+      return JSON.parse(readFileSync(join(this.dir, name), 'utf8'));
+    } catch (e) {
+      if (e.code === 'ENOENT') return fallback;
+      throw e;
+    }
+  }
+
+  write(name, value) {
+    const file = join(this.dir, name);
+    writeFileSync(`${file}.new`, JSON.stringify(value));
+    renameSync(`${file}.new`, file);
+  }
+
+  setIgnored(id, on) {
+    if (on) this.ignored.add(id); else this.ignored.delete(id);
+    this.write('ignored.json', [...this.ignored]);
+  }
+
+  setChannel(guildId, channelId) {
+    this.channels[guildId] = channelId;
+    this.write('channels.json', this.channels);
+  }
+
+  setPicky(guildId, score) {
+    this.picky[guildId] = score;
+    this.write('picky.json', this.picky);
+  }
+
+  relearn(guildId) {
+    this.relearned[guildId] = Date.now();
+    this.write('relearned.json', this.relearned);
+  }
+
+  addPosted(image) {
+    this.posted = new Set([...this.posted, image].slice(-500));
+    this.write('posted.json', [...this.posted]);
+  }
+}

@@ -1,0 +1,50 @@
+"""Reads clips on stdin, writes one JSON line per clip on stdout.
+
+Clip format: byte count and a newline, then that many bytes of 16 kHz mono
+16-bit audio. Nothing is written to disk and speech is never logged.
+"""
+import json
+import os
+import sys
+
+import numpy as np
+from faster_whisper import WhisperModel
+
+model = WhisperModel(
+    os.environ.get("WHISPER_MODEL", "small.en"),
+    device="cpu",
+    compute_type="int8",
+    cpu_threads=int(os.environ.get("WHISPER_THREADS", "4")),
+    download_root=os.environ.get("MODEL_DIR") or None,
+)
+
+
+def reply(**message):
+    print(json.dumps(message), flush=True)
+
+
+def transcribe(audio):
+    segments, _ = model.transcribe(
+        audio,
+        language=os.environ.get("WHISPER_LANGUAGE", "en"),
+        beam_size=1,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    # Whisper invents text for noise; these two scores catch most of it.
+    segments = list(segments)
+    kept = [s for s in segments if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0]
+    return {
+        "text": " ".join(s.text.strip() for s in kept).strip(),
+        "score": sum(s.avg_logprob for s in kept) / len(kept) if kept else None,
+        "rejected": len(segments) - len(kept),
+    }
+
+
+reply(ready=True)
+while header := sys.stdin.buffer.readline():
+    pcm = sys.stdin.buffer.read(int(header))
+    try:
+        reply(**transcribe(np.frombuffer(pcm, np.int16).astype(np.float32) / 32768))
+    except Exception as error:
+        reply(text="", error=type(error).__name__)

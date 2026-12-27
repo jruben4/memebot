@@ -1,0 +1,268 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Codex } from '../src/codex.js';
+import { checkRows, sessionRows } from '../src/diagnostics.js';
+import { earlierPrompt, findMeme, tastePrompt, transcript } from '../src/director.js';
+import { History, thumb } from '../src/history.js';
+import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
+import { Store } from '../src/store.js';
+import { localHost, Web } from '../src/web.js';
+
+const PNG = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(9000)]);
+const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+
+// ---- Codex: the real program, talking to a stand-in AI server
+let ai; let requests = []; let reply;
+before(async () => {
+  ai = http.createServer((q, s) => {
+    const b = []; q.on('data', (c) => b.push(c)).on('end', () => {
+      if (q.method !== 'POST') { s.statusCode = 404; s.end(); return; }
+      requests.push(JSON.parse(Buffer.concat(b))); reply(s);
+    });
+  });
+  ai.port = await listen(ai);
+});
+after(() => { ai.close(); ai.closeAllConnections(); });
+const says = (text) => (s) => {
+  s.writeHead(200, { 'content-type': 'text/event-stream' });
+  const ev = (type, o) => s.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
+  ev('response.created', { response: { id: 'r' } });
+  ev('response.output_item.done', { output_index: 0, item: { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text }] } });
+  ev('response.completed', { response: { id: 'r', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } }); s.end();
+};
+const makeCodex = (o) => {
+  const home = mkdtempSync(join(homedir(), '.memebot-test-'));
+  after(() => execFileSync('rm', ['-r', home]));
+  return new Codex({ home, extraConfig: `model_provider = "mock"\nmodel_providers = { mock = { name = "mock", base_url = "http://127.0.0.1:${ai.port}/v1", wire_api = "responses", request_max_retries = 0 } }`, ...o });
+};
+const schema = { type: 'object', properties: { choice: { type: 'integer' } }, required: ['choice'], additionalProperties: false };
+
+test('codex: answers, sends pictures, has no command tools, saves nothing said', async () => {
+  const codex = makeCodex(); requests = []; reply = says('{"choice":2}');
+  assert.equal(await codex.signedIn(), false);
+  let usage; assert.deepEqual(await codex.ask({ onUsage: (u) => { usage = u; }, prompt: 'SECRETPHRASE', schema, images: [{ data: PNG, ext: 'png' }] }), { choice: 2 });
+  assert.equal(usage.output_tokens, 1);
+  const sent = JSON.stringify(requests[0]);
+  assert.match(sent, /SECRETPHRASE/); assert.match(sent, /data:image/); assert.match(sent, /find existing internet memes/);
+  assert.doesNotMatch(sent, /exec_command\b.{0,40}cmd|spawn_agent|"shell"/);
+  for (const f of readdirSync(codex.home, { recursive: true, withFileTypes: true })) {
+    if (f.isFile()) assert.ok(!readFileSync(join(f.parentPath, f.name)).includes('SECRETPHRASE'), f.name);
+  }
+  assert.deepEqual(readdirSync(tmpdir()).filter((f) => f.startsWith('memebot-') && existsSync(join(tmpdir(), f, 'schema.json'))), []);
+});
+
+test('codex: reports usage limits, honours cancelling and timeouts, then recovers', async () => {
+  const codex = makeCodex({ timeoutMs: 3000 });
+  reply = (s) => { s.writeHead(429, { 'content-type': 'application/json' }); s.end(JSON.stringify({ error: { type: 'usage_limit_reached', message: 'x', plan_type: 'plus' } })); };
+  await assert.rejects(codex.ask({ prompt: 'x', schema }), /usage limit/i);
+  reply = () => {}; // never answers
+  const stop = new AbortController(); setTimeout(() => stop.abort(), 500);
+  await assert.rejects(codex.ask({ prompt: 'x', schema, signal: stop.signal }));
+  await assert.rejects(codex.ask({ prompt: 'x', schema }));
+  reply = says('{"choice":0}');
+  assert.deepEqual(await codex.ask({ prompt: 'x', schema }), { choice: 0 });
+});
+
+// ---- Pictures
+test('only public addresses', () => {
+  for (const a of ['192.168.1.10', '10.1.1.1', '127.0.0.1', '172.19.0.2', '169.254.169.254', '100.100.1.1', '0.0.0.0', '255.255.255.255', '::1', 'fe80::1', 'fd00::1', '::ffff:192.168.0.1', '2002:c0a8:1::', '2001:0:1::', '64:ff9b::c0a8:1']) assert.equal(isPublic(a), false, a);
+  for (const a of ['1.1.1.1', '151.101.0.1', '2606:4700::1111', '2001:4860:4860::8888']) assert.equal(isPublic(a), true, a);
+});
+
+test('download: refuses private targets, wrong types and huge files; follows safe redirects', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tls-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=memes.example', '-addext', 'subjectAltName=DNS:memes.example', '-keyout', join(dir, 'k'), '-out', join(dir, 'c')], { stdio: 'ignore' });
+  const pages = {
+    '/ok': (s) => s.end(PNG), '/html': (s) => s.end('<html>'.repeat(5000)), '/tiny': (s) => s.end(PNG.subarray(0, 70)),
+    '/moved': (s) => { s.writeHead(302, { location: '/ok' }); s.end(); },
+    '/home': (s) => { s.writeHead(302, { location: 'https://192.168.0.1/x.png' }); s.end(); },
+    '/http': (s) => { s.writeHead(302, { location: 'http://memes.example/x.png' }); s.end(); },
+    '/loop': (s) => { s.writeHead(302, { location: '/loop' }); s.end(); },
+    '/huge': (s) => { s.on('error', () => {}); const go = () => { while (!s.destroyed && s.write(Buffer.alloc(1 << 20))); if (!s.destroyed) s.once('drain', go); }; go(); },
+    '/404': (s) => { s.statusCode = 404; s.end(PNG); },
+  };
+  const server = https.createServer({ key: readFileSync(join(dir, 'k')), cert: readFileSync(join(dir, 'c')) }, (q, s) => pages[q.url](s));
+  const port = await listen(server);
+  const network = { ca: readFileSync(join(dir, 'c')), lookup: (h, o, cb) => (o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4)) };
+  const get = (p) => download(`https://memes.example:${port}${p}`, { network });
+  assert.deepEqual(await get('/ok'), { data: PNG, ext: 'png' });
+  assert.equal((await get('/moved')).ext, 'png');
+  for (const p of ['/html', '/tiny', '/home', '/http', '/loop', '/huge', '/404']) await assert.rejects(get(p), undefined, p);
+  await assert.rejects(download(`https://127.0.0.1:${port}/ok`), /public/);
+  await assert.rejects(download(`https://[::1]:${port}/ok`), /public/);
+  await assert.rejects(download(`https://localhost:${port}/ok`), /public/); // a name that leads home
+  server.close(); server.closeAllConnections();
+  assert.equal(imageType(Buffer.from('GIF89a...........')), null);
+});
+
+test('shortlist drops junk and repeats, and mixes searches', () => {
+  const r = (n, o) => ({ img_src: `https://i.imgflip.com/${n}.jpg`, url: 'https://imgflip.com/x', title: 't', resolution: '800×600', ...o });
+  const skipped = {}; const out = shortlist([
+    [r(1), r(2), r('seen'), r('s', { url: 'https://www.redbubble.com/x' }), r('v', { img_src: 'https://lookaside.fbsbx.com/x' })],
+    [r(3), r(1), r('b', { title: 'Nut Button Blank Template' }), r('small', { resolution: '200x200' }), r('h', { img_src: 'http://a.com/x.jpg' }), r('n', { resolution: '' }), {}],
+  ], new Set(['https://i.imgflip.com/seen.jpg']), skipped);
+  assert.deepEqual(skipped, { 'found twice': 1, 'already posted': 1, 'blank template': 1, 'shop, stock or video site': 2, 'too small': 1, 'not https': 1, 'no picture link': 1 });
+  assert.deepEqual(out.map((x) => x.image.match(/(\w+)\.jpg/)[1]), ['1', '3', '2', 'n']);
+});
+
+test('searxng request', async () => {
+  let asked; const s = http.createServer((q, r) => { asked = q.url; r.end('{"results":[{"img_src":"x"}],"unresponsive_engines":[["duckduckgo images","CAPTCHA"]]}'); });
+  const port = await listen(s);
+  assert.deepEqual(await searchImages('car & cliff meme', { base: `http://127.0.0.1:${port}` }), { results: [{ img_src: 'x' }], down: 'duckduckgo images: CAPTCHA' });
+  assert.equal(asked, '/search?q=car+%26+cliff+meme&categories=images&safesearch=2&format=json');
+  s.close(); s.closeAllConnections();
+});
+
+// ---- Choosing
+const lines = [{ userId: '9', name: 'Dave', text: 'I drove off the "cliff"\nagain' }, { userId: '7', name: 'Al', text: 'lol' }, { userId: '9', name: 'Dave', text: 'yep' }];
+const result = (n) => ({ img_src: `https://a.com/${n}.jpg`, url: 'https://a.com/p', title: `T${n}` });
+const flow = (answers, o = {}) => {
+  const asked = [];
+  return { asked, run: () => findMeme({ lines, seen: new Set(), ask: async (q) => { asked.push(q); return answers.shift(); }, search: async () => ({ results: Array.from({ length: 14 }, (_, i) => result(i + 1)), down: 'ddg: CAPTCHA' }), get: async (u) => { if (u.includes('/2.')) throw new Error('404'); return { data: Buffer.from(u), ext: 'jpg' }; }, ...o }) };
+};
+
+test('names never reach the AI', () => {
+  assert.equal(transcript(lines), '"Person 1: I drove off the \\"cliff\\"\\nagain"\n"Person 2: lol"\n"Person 1: yep"');
+});
+
+test('finds, replaces failed downloads, and maps the choice to the right picture', async () => {
+  const f = flow([{ funny: true, searches: ['x meme'] }, { choice: 2, about: 'car joke', why: 'Crashed.' }], { taste: { liked: [{ about: 'dry "joke"', up: 2, down: 0 }], disliked: [] } });
+  const meme = await f.run(); assert.equal(meme.about, 'car joke'); assert.equal(meme.why, 'Crashed.');
+  for (const q of f.asked) assert.match(q.prompt, /- "dry \\"joke\\"" \(2 up, 0 down\)/);
+  assert.equal(meme.image, 'https://a.com/3.jpg'); // 2 failed, so the second picture shown was 3
+  assert.equal(meme.data.toString(), 'https://a.com/3.jpg');
+  assert.equal(f.asked[1].images.length, 10); // the failed one was replaced
+  assert.match(f.asked[1].prompt, /2\. "T3"/);
+  assert.doesNotMatch(f.asked[0].prompt + f.asked[1].prompt, /Dave/);
+});
+
+test('refuses a repeat even from a new link, and tries the others once', async () => {
+  const earlier = ['Two Spider-Men pointing', 'Drake'];
+  const f = flow([{ funny: true, searches: ['x'] }, { choice: 1, same_as: 1, about: 'spidey' }, { choice: 1, same_as: 0, about: 'new' }], { earlier });
+  const meme = await f.run(); assert.equal(meme.image, 'https://a.com/3.jpg'); assert.equal(meme.about, 'new');
+  assert.deepEqual(f.asked.map((q) => q.images?.length), [undefined, 10, 9]);
+  for (const q of f.asked) assert.match(q.prompt, /1\. "Two Spider-Men pointing"\n2\. "Drake"\nNever use any/);
+  assert.equal(await flow([{ funny: true, searches: ['x'] }, { choice: 1, same_as: 1 }, { choice: 2, same_as: 2 }], { earlier }).run(), null);
+  assert.ok(await flow([{ funny: true, searches: ['x'] }, { choice: 1, same_as: 9 }], { earlier }).run()); // no such meme, so not a repeat
+  assert.equal(earlierPrompt([]), '');
+});
+
+test('diagnostics: explain a check without repeating what was said', async () => {
+  const trace = { at: Date.now(), trigger: 'auto' };
+  const answers = [{ verdict: 'yes', funny: true, searches: ['cliff meme'] }, { choice: 1, same_as: 1, about: 'x', why: 'y' }, { choice: 2, same_as: 0, about: 'x', why: 'y' }];
+  await flow([], { earlier: ['Drake'], trace, taste: { liked: [], disliked: [] }, ask: async (q) => { q.onUsage({ input_tokens: 10, cached_input_tokens: 4, output_tokens: 1 }); return answers.shift(); } }).run();
+  trace.outcome = 'posted'; trace.ms.total = 65000;
+  const rows = Object.fromEntries(checkRows(trace));
+  assert.equal(rows['Search: cliff meme'], '14 found; engines down: ddg: CAPTCHA'); assert.equal(rows['Downloads that failed'], '404 ×1');
+  assert.match(rows['Picture 1'], /T1 \(a\.com\); rejected as a repeat of "Drake"/); assert.match(rows['Picture 3'], /T4.*picked/);
+  assert.equal(rows['Codex tokens'], '30 in (12 cached), 3 out, 3 requests'); assert.match(rows.Time, /^65\.0s total/); assert.equal(rows['Talk it had to go on'], '3 lines, 8 words');
+  assert.doesNotMatch(JSON.stringify(trace), /drove|Dave|again/);
+  assert.deepEqual(sessionRows({ startedAt: 0, lastSeen: 60000, numbers: { audio: { causes: {}, lastLostAt: 0 }, speech: { seconds: 0, scored: 0, workMs: 0 } } }), [['Length', '1 min'], ['Checks', 'none']]); // no made-up zeros
+  const session = { startedAt: 1000, lastSeen: 601000, endReason: '/memes stop', setup: { version: '1' }, checks: [trace, { outcome: 'error', error: 'boom' }, { outcome: 'not_funny' }],
+    numbers: { audio: { causes: { 'could not decrypt': 5, 'could not decode': 0 }, lastLostAt: 3000 }, speech: { clips: 2, seconds: 10, words: 20, workMs: 2000, worstWaitMs: 500, scoreSum: -0.2, scored: 2, empty: 0, rejected: 1, reconnects: 0 } } };
+  assert.deepEqual(Object.fromEntries(sessionRows(session)), {
+    Length: '10 min', 'Ended because': '/memes stop', Checks: '3: Posted a meme ×1, Error ×1, Nothing worth a meme ×1', 'Time per check': '65.0s average, 65.0s worst', 'Codex tokens': '33',
+    'Errors while looking': 'boom ×1', 'Speech heard': '10s in 2 clips, 20 words', 'Speech-to-text speed': '5.0× real time', 'Longest wait for speech-to-text': '0.5s', 'Speech-to-text confidence': '90%',
+    'Clips with no words': '0', 'Phrases dropped as likely noise': '1', 'Lost audio by cause': 'could not decrypt ×5', 'Last lost audio': '2s into the session', Reconnects: '0', Setup: 'version 1',
+  });
+});
+
+test('funny score: holds back weak memes unless someone asked, and uses the channel name', async () => {
+  const go = (scores, o) => { const trace = {}; const f = flow([{ verdict: 'yes', funny: true, searches: ['x'] }, { scores, choice: 2, same_as: 0, about: 'a', why: 'w' }], { minScore: 7, channel: 'factorio', trace, ...o }); return f.run().then((meme) => ({ meme, trace, f })); };
+  const weak = await go([3, 6, 2, 1, 1]); assert.equal(weak.meme, null); assert.equal(weak.trace.outcome, 'below_bar');
+  const rows = Object.fromEntries(checkRows(weak.trace)); assert.equal(rows.Result, 'Not funny enough'); assert.match(rows['Picture 2'], /funny 6\/10/); assert.equal(rows['Funny score needed'], '7');
+  for (const q of weak.f.asked) assert.match(q.prompt, /channel is named "factorio"/);
+  assert.equal((await go([3, 7, 2, 1, 1])).meme.score, 7); // exactly on the line counts
+  assert.equal((await go([], {})).meme, null); // no scores is not a pass
+  assert.equal((await go([3, 4, 2, 1, 1], { force: true })).meme.score, 4);
+});
+
+test('posts nothing when not funny, none fit, or the answer is out of range', async () => {
+  const f = flow([{ funny: false, searches: ['x'] }]); assert.equal(await f.run(), null); assert.equal(f.asked.length, 1);
+  for (const choice of [0, 11, -1]) assert.equal(await flow([{ funny: true, searches: ['x'] }, { choice }]).run(), null);
+});
+
+test('survives one failed search, reports when all fail', async () => {
+  let n = 0;
+  assert.ok(await flow([{ funny: true, searches: ['a', 'b'] }, { choice: 1 }], { search: async () => { if (!n++) throw new Error('x'); return { results: [result(1)] }; } }).run());
+  await assert.rejects(flow([{ funny: true, searches: ['a'] }], { search: async () => { throw new Error('down'); } }).run(), /Image search failed: down/);
+});
+
+test('settings survive a restart; a damaged opt-out list is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'store-')); const s = new Store(dir);
+  s.setIgnored('a', true); s.setIgnored('b', true); s.setIgnored('a', false); s.setChannel('g', 'c');
+  s.setPicky('g', 8); assert.equal(new Store(dir).picky.g, 8);
+  for (let i = 0; i < 502; i++) s.addPosted(`u${i}`);
+  const again = new Store(dir);
+  assert.deepEqual([...again.ignored], ['b']); assert.equal(again.channels.g, 'c');
+  assert.equal(again.posted.size, 500); assert.ok(!again.posted.has('u1') && again.posted.has('u501'));
+  writeFileSync(join(dir, 'ignored.json'), '["b');
+  assert.throws(() => new Store(dir));
+});
+
+test('live page: local names only, sends updates, turns others away', async () => {
+  for (const h of ['192.168.1.10:8095', 'myserver:8095', 'tower.local', '[fd00::1]:80', 'localhost']) assert.ok(localHost(h), h);
+  for (const h of ['evil.com', 'memes.example.com', '192.168.1.10.nip.io', '', undefined]) assert.ok(!localHost(h), h);
+  let state = { ready: true, sessions: [] };
+  const history = new History(new Store(mkdtempSync(join(tmpdir(), 'web-')))); const rec = record('g', new Date(2026, 0, 5, 12).getTime()); history.addMeme(rec, meme('77')); history.saveSession(rec, NUMBERS());
+  const web = new Web(() => state, history).listen(0); await new Promise((r) => web.server.once('listening', r));
+  const { port } = web.server.address(); const base = `http://127.0.0.1:${port}`;
+  const page = await fetch(base); assert.match(await page.text(), /memebot/); assert.equal(page.headers.get('access-control-allow-origin'), null);
+  assert.equal((await fetch(`${base}/../.env`)).status, 404); assert.equal((await fetch(base, { method: 'POST' })).status, 405);
+  assert.equal((await (await fetch(`${base}/history`)).json())[0].day, '2026-01-05');
+  assert.equal((await (await fetch(`${base}/history/2026-01-05`)).json())[0].memes[0].file, '77.png');
+  const rep = await fetch(`${base}/report/2026-01-05`); const repText = await rep.text(); assert.match(rep.headers.get('content-disposition'), /memebot-2026-01-05\.json/);
+  assert.match(repText, /Person 1/); assert.doesNotMatch(repText, /Dave|"Al"|u1|guildId|"server"/); // sessions saved before diagnostics existed still work
+  const pic = await fetch(`${base}/meme/77.png`); assert.equal(pic.headers.get('content-type'), 'image/png'); assert.equal((await pic.arrayBuffer()).byteLength, PNG.length);
+  for (const p of ['/history/2020-01-01', '/history/__proto__', '/meme/77.jpg', '/meme/..%2f..%2fignored.json', '/meme/1.png']) assert.equal((await fetch(base + p)).status, 404, p);
+  const status = await new Promise((r) => http.get({ port, host: '127.0.0.1', path: '/events', headers: { host: 'evil.com' } }, (x) => { x.resume(); r(x.statusCode); }));
+  assert.equal(status, 403);
+  const reader = (await fetch(`${base}/events`)).body.getReader(); const read = async () => JSON.parse(Buffer.from((await reader.read()).value).toString().slice(6));
+  assert.deepEqual(await read(), state);
+  state = { ready: true, sessions: [{ lines: ['x'] }] }; web.push(); assert.deepEqual(await read(), state);
+  await reader.cancel(); await new Promise((r) => setTimeout(r, 50)); assert.equal(web.viewers.size, 0);
+  web.close();
+});
+
+const NUMBERS = () => ({ posted: 1, people: [{ userId: 'u1', name: 'Dave', clips: 2 }, { userId: 'u2', name: 'Al', clips: 1 }], delay: { average: 2000, worst: 3000 }, audio: { packets: 100, lostEarly: 1, lostLater: 0, unknownSpeaker: 0 }, dropped: 0, errors: 0 });
+const record = (guildId, startedAt) => ({ guildId, server: 'S', voice: 'V', startedAt, memes: [] });
+const meme = (id, o) => ({ id, about: `about ${id}`, why: ` The driver\ncrashed. `, title: 'T', source: 'https://a.com/', ext: 'png', data: PNG, ...o });
+
+test('history: saved, voted on, and cleaned across restarts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hist-')); let h = new History(new Store(dir));
+  assert.deepEqual(['👍', '👍🏽', '👎', '👎🏿', '😂', null].map(thumb), [1, 1, -1, -1, 0, 0]);
+  assert.equal(tastePrompt(h.taste('g')), '');
+  const late = record('g', new Date(2026, 11, 24, 23, 50).getTime()); const next = record('g', new Date(2026, 11, 26, 20).getTime()); const other = record('x', next.startedAt);
+  h.addMeme(late, meme('1')); h.addMeme(late, meme('2')); h.saveSession(late, NUMBERS()); h.saveSession(late, NUMBERS());
+  h.addMeme(next, meme('3')); h.saveSession(next, NUMBERS()); h.addMeme(other, meme('4')); h.saveSession(other, NUMBERS());
+  h = new History(new Store(dir)); // nothing had votes yet; they must still count after a restart
+  h.vote('g', '1', 1); h.vote('g', '1', 1); h.vote('g', '1', -1); h.vote('g', '4', 1); h.vote('g', '999', 1); h.removed('g', '2'); h.removed('g', '2');
+  h.vote('g', '3', 1); h.vote('g', '3', 1, -1); h.vote('g', '3', 1, -1);
+  h.forgetPerson('u1');
+  h = new History(new Store(dir));
+  assert.deepEqual(h.index(), [{ day: '2026-12-26', sessions: 2, memes: 2 }, { day: '2026-12-24', sessions: 1, memes: 2 }]); // still filed under the day it began
+  const [s] = h.day('2026-12-24');
+  assert.deepEqual(s.memes.map((m) => [m.id, m.up, m.down, m.removed]), [['1', 2, 1, undefined], ['2', 0, 1, true]]);
+  assert.equal(s.memes[0].why, 'The driver crashed.');
+  assert.deepEqual(s.results.slice(0, 3), [['Memes posted', '1'], ['Al', '1 clip understood'], ['Delay after someone stops talking', '2.0s average, 3.0s worst']]);
+  assert.doesNotMatch(readFileSync(join(dir, 'history', '2026-12-24.json'), 'utf8'), /Dave|u1/); assert.doesNotMatch(JSON.stringify(h.day('2026-12-24')), /u2/);
+  assert.deepEqual(h.taste('g'), { liked: [{ about: 'about 1', up: 2, down: 1 }], disliked: [{ about: 'about 2', up: 0, down: 1 }] });
+  assert.deepEqual(h.picture('1.png'), PNG); for (const f of ['1.jpg', '9.png', '../ignored.json', '__proto__']) assert.equal(h.picture(f), null);
+  assert.deepEqual(h.earlier('g', next.startedAt), ['about 3', 'about 2', 'about 1']); assert.deepEqual(h.earlier('g', Date.now() + 30 * 864e5), []);
+  h.store.relearn('g'); assert.deepEqual(new History(new Store(dir)).taste('g'), { liked: [], disliked: [] }); assert.equal(h.index().length, 2);
+});
+
+test('history: a damaged day is set aside, and earlier votes still count', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hist-')); mkdirSync(join(dir, 'history'));
+  writeFileSync(join(dir, 'history', '2026-01-01.json'), '[{"mem'); writeFileSync(join(dir, 'feedback.json'), '{"g":[{"id":"1","about":"old","up":1,"down":0}]}');
+  const h = new History(new Store(dir));
+  assert.deepEqual(h.index(), []); assert.ok(existsSync(join(dir, 'history', '2026-01-01.json.damaged'))); assert.equal(h.taste('g').liked[0].about, 'old');
+  for (let i = 10; i < 30; i++) { const r = record('g', Date.now()); h.addMeme(r, meme(String(i))); h.saveSession(r, NUMBERS()); h.vote('g', String(i), 1); }
+  assert.equal(h.taste('g').liked.length, 12); assert.equal(h.taste('g').liked[0].about, 'about 29');
+});
