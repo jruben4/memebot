@@ -19,6 +19,8 @@ services:
       - memebot-data:/data # speech model, Codex login, settings and history
     cpus: ${CPU_LIMIT:-4}
     mem_limit: ${MEMORY_LIMIT:-6g} # small.en stays under 3g; medium.en needs more
+    labels: # the icon on Unraid's Docker page
+      net.unraid.docker.icon: https://raw.githubusercontent.com/jruben4/memebot/main/icon.png
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 

@@ -14,7 +14,7 @@ After the first start, sign in to ChatGPT (Plus or higher) from the Unraid termi
 Setup guide: https://github.com/jruben4/memebot#installing-on-unraid</Overview>
   <Category>Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
-  <Icon/>
+  <Icon>https://raw.githubusercontent.com/jruben4/memebot/main/icon.png</Icon>
   <ExtraParams>--init --cpus=6 --memory=6g --cap-drop=ALL --security-opt=no-new-privileges:true --restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>

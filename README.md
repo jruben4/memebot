@@ -1,3 +1,5 @@
+<img src="icon.png" width="128" align="right" alt="">
+
 # Meme bot
 
 Listens to a Discord voice channel, transcribes it on your server, and posts
