@@ -15,7 +15,7 @@ Setup guide: https://github.com/jruben4/memebot#installing-on-unraid</Overview>
   <Category>Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <Icon/>
-  <ExtraParams>--init --cpus=6 --memory=3g --cap-drop=ALL --security-opt=no-new-privileges:true --restart=unless-stopped</ExtraParams>
+  <ExtraParams>--init --cpus=6 --memory=6g --cap-drop=ALL --security-opt=no-new-privileges:true --restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <Shell>bash</Shell>
@@ -28,6 +28,6 @@ Setup guide: https://github.com/jruben4/memebot#installing-on-unraid</Overview>
   <Config Name="Minimum new words" Target="MIN_NEW_WORDS" Default="25" Mode="" Description="How much new talk there must be before checking." Type="Variable" Display="always" Required="false" Mask="false">25</Config>
   <Config Name="Codex model" Target="CODEX_MODEL" Default="gpt-6-luna|gpt-6.1-terra" Mode="" Description="gpt-6-luna uses the least allowance. gpt-6.1-terra may choose better memes but uses more." Type="Variable" Display="always" Required="false" Mask="false">gpt-6-luna</Config>
   <Config Name="Speech-to-text runs on" Target="SPEECH_DEVICE" Default="cpu|nvidia" Mode="" Description="cpu works everywhere. nvidia needs the Nvidia Driver plugin and --runtime=nvidia in Extra Parameters (Advanced View); then also pick the large-v3-turbo speech model. If the card can't be used, the bot falls back to the CPU and says why in its log." Type="Variable" Display="always" Required="false" Mask="false">cpu</Config>
-  <Config Name="Speech model" Target="WHISPER_MODEL" Default="small.en|base.en|medium.en|large-v3-turbo" Mode="" Description="base.en is faster, small.en is balanced, medium.en is more accurate but slower. large-v3-turbo is the most accurate, but only practical on an NVIDIA GPU." Type="Variable" Display="always" Required="false" Mask="false">small.en</Config>
+  <Config Name="Speech model" Target="WHISPER_MODEL" Default="small.en|base.en|medium.en|large-v3-turbo" Mode="" Description="base.en is faster, small.en is balanced, medium.en is more accurate, but can fall behind when several people talk and needs more than 3 GB of memory. large-v3-turbo is the most accurate, but only practical on an NVIDIA GPU." Type="Variable" Display="always" Required="false" Mask="false">small.en</Config>
   <Config Name="Speech threads" Target="WHISPER_THREADS" Default="4" Mode="" Description="CPU threads for speech-to-text." Type="Variable" Display="advanced" Required="false" Mask="false">4</Config>
 </Container>

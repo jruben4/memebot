@@ -13,7 +13,8 @@ existing memes that fit the conversation.
 ### What you need
 
 - A 64-bit Intel or AMD computer (Windows, Mac or Linux) that stays on while you
-  play. No graphics card needed. Allow about 3 GB of memory and 5 GB of disk.
+  play. No graphics card needed. Allow about 3 GB of memory
+  (6 GB for the `medium.en` speech model) and 5 GB of disk.
 - ChatGPT Plus or higher. The bot uses your plan, not paid API credits.
 - A Discord server where you have the **Manage Server** permission.
 
@@ -113,6 +114,7 @@ transcription rules vary by place, so make sure everyone in the channel is fine 
 | "Codex isn't signed in" | Repeat step 5 |
 | The bot says it needs permissions | Give it the permissions from step 2 in that channel's settings |
 | It never posts anything | Open the live page and look at **What the bot is doing**, or run `/memes picky 5` |
+| It leaves the call, or the log says "ran out of memory" | Use `WHISPER_MODEL=small.en`, or raise the memory limit (`MEMORY_LIMIT` in `.env`, or `--memory` in Extra Parameters on Unraid) |
 | `configs` or `content` error when starting | Docker Compose is too old. Update Docker |
 | Port 8095 is already in use | Add `LIVE_PAGE_PORT=8096` to `.env`, then run `docker compose up -d` |
 
@@ -239,7 +241,8 @@ Change values in `.env` and run `docker compose up -d`, or on Unraid use
 - **Too many or too few memes:** `MINUTES_BETWEEN_MEMES`, `CHECK_SECONDS`, `MIN_NEW_WORDS`
 - **Memes don't fit:** try `CODEX_MODEL=gpt-6.1-terra` (uses more of your allowance)
 - **Learned the wrong taste:** run `/memes relearn`
-- **Misheard words:** `WHISPER_MODEL=medium.en` (slower)
+- **Misheard words:** `WHISPER_MODEL=medium.en`, if your CPU keeps up. Check **Delay after
+  someone stops talking** on the live page; if it climbs past a few seconds, go back
 - **Clips skipped:** `WHISPER_MODEL=base.en` (faster, less accurate)
 
 ## Privacy

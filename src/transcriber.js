@@ -52,13 +52,16 @@ export class Transcriber {
       }
       this.next();
     });
-    child.once('close', (code) => {
+    child.once('close', (code, signal) => {
       this.ready = false;
       this.settle({ error: 'Whisper stopped' });
       if (this.closed) return;
       // A bad driver can kill the process outright, before it can say why.
-      if (this.gpu && !worked) this.useCpu(`it stopped while starting (code ${code})`);
-      console.error(`Whisper stopped (code ${code}); restarting in ${this.retryMs / 1000} seconds`);
+      if (this.gpu && !worked) this.useCpu(`it stopped while starting (${signal ?? `code ${code}`})`);
+      // Nothing else kills it this way while the bot is running.
+      const why = signal === 'SIGKILL' ? 'ran out of memory. Choose a smaller speech model, or raise the container\'s memory limit'
+        : `stopped (${signal ?? `code ${code}`})`;
+      console.error(`Whisper ${why}; restarting in ${this.retryMs / 1000} seconds`);
       setTimeout(() => this.closed || this.start(), this.retryMs).unref();
     });
   }

@@ -16,6 +16,14 @@ def reply(**message):
 
 GPU = os.environ.get("WHISPER_DEVICE") == "cuda"
 
+# If the container runs out of memory, stop this process and not the bot itself:
+# this one restarts in seconds, while losing the bot drops it from the call.
+try:
+    with open("/proc/self/oom_score_adj", "w") as f:
+        f.write("1000")
+except OSError:
+    pass
+
 
 def load():
     model = WhisperModel(

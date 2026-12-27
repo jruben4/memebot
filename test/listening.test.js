@@ -187,3 +187,24 @@ class WhisperModel:
   }
   clearInterval(awake);
 });
+
+test('running out of memory stops speech-to-text, not the bot, and says so', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oom-')); mkdirSync(join(dir, 'faster_whisper'));
+  writeFileSync(join(dir, 'faster_whisper', '__init__.py'), `
+import os, signal
+from types import SimpleNamespace as S
+class WhisperModel:
+    def __init__(self, *a, **k): pass
+    def transcribe(self, audio, **k):
+        if len(audio) == 7: os.kill(os.getpid(), signal.SIGKILL)
+        return iter([S(text=open("/proc/self/oom_score_adj").read(), no_speech_prob=0.1, avg_logprob=-0.2)]), None
+`);
+  const said = []; const original = console.error; console.error = (m) => said.push(m);
+  const awake = setInterval(() => {}, 1000);
+  const t = new Transcriber({ python: process.env.TEST_PYTHON || 'python3', env: { PYTHONPATH: dir }, gpu: false, retryMs: 50 });
+  try {
+    const [first, second] = await Promise.all([t.transcribe(Buffer.alloc(14), 'x'), t.transcribe(Buffer.alloc(100), 'x')]);
+    assert.equal(first.error, 'Whisper stopped'); assert.equal(second.text, '1000');
+    assert.match(said[0], /ran out of memory/);
+  } finally { console.error = original; clearInterval(awake); t.close(); }
+});
