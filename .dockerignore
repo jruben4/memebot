@@ -5,6 +5,5 @@ test
 data.partial
 *.old
 unraid-template.xml
-install-unraid-template.sh
 .github
 compose.yaml

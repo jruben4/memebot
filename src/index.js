@@ -14,7 +14,7 @@ import { Web } from './web.js';
 
 for (const name of ['DISCORD_TOKEN', 'SEARXNG_URL']) {
   if (process.env[name]) continue;
-  console.error(`${name} is empty. Set it in the .env file.`);
+  console.error(`${name} is empty. Set it in the .env file, or on Unraid in the container's settings.`);
   process.exit(1);
 }
 const number = (name, fallback) => {

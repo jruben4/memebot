@@ -146,9 +146,9 @@ If the card can't be used, the bot says why in its log and carries on with the C
 **On Unraid**
 
 1. Install the **Nvidia Driver** plugin from Community Applications.
-2. Run `install-unraid-template.sh` again. It adds `--runtime=nvidia` to the template.
-   (Or add it yourself: **memebot > Edit**, Advanced View, **Extra Parameters**.)
-3. In **memebot > Edit**, set **NVIDIA GPU** to `all`, set **Speech model** to
+2. In **memebot > Edit**, turn on **Advanced View** and add `--runtime=nvidia` to the start of
+   **Extra Parameters**.
+3. On the same page, set **NVIDIA GPU** to `all`, set **Speech model** to
    `large-v3-turbo`, and press **Apply**.
 
 **With Docker Compose**
@@ -172,22 +172,25 @@ The log should say `Whisper is ready on the NVIDIA GPU`.
 
 ## Installing on Unraid
 
-This way you get a normal Unraid container with an Edit page. You need SearXNG running
-already; it's in Community Applications.
+This gives you a normal Unraid container, with an Edit page and updates on the Docker tab.
+You need SearXNG running already. It's in Community Applications, and its `settings.yml`
+must list `json` under `search: formats:`.
 
-1. Do step 2 above. Then download this repo as a ZIP, put its contents in
-   `/mnt/user/appdata/memebot`, add a `.env` file as in step 3, and run:
+1. Create your Discord bot, as in [step 2](#step-2-create-your-discord-bot).
+2. In the Unraid terminal, download the template:
 
-        bash /mnt/user/appdata/memebot/install-unraid-template.sh
+        curl -fo /boot/config/plugins/dockerMan/templates-user/my-memebot.xml \
+          https://raw.githubusercontent.com/jruben4/memebot/main/unraid-template.xml
 
-2. Go to **Docker > Add Container**, choose the **memebot** template, set the
-   SearXNG address and press **Apply**. SearXNG's `settings.yml` must list `json`
-   under `search: formats:`.
+3. Go to **Docker > Add Container** and choose **memebot** under **Template**.
+4. Fill in **Discord bot token** and **SearXNG address**, then press **Apply**.
+5. Sign in to ChatGPT, as in [step 5](#step-5-sign-in-to-chatgpt), and
+   [try it](#step-6-try-it). The live page is the container's **WebUI**.
 
-To update, copy in the new files, run the script again, then click
-**memebot > Edit** and press **Apply**. **Force update** won't work, because the
-image is built on your server. The Codex login is in the `data` folder, so your appdata
-backups contain it. Sign in to ChatGPT as in step 5.
+**Update** it like any other container: **Check for Updates**, then **apply update**.
+
+Unraid saves the Discord token in the template on your flash drive, and the ChatGPT login is
+in the `data` folder, so keep flash and appdata backups private.
 
 ## Commands
 
