@@ -12,6 +12,8 @@ COPY src ./src
 RUN mkdir -p /data/codex && chmod 700 /data/codex && chown -R 99:100 /data
 ENV NODE_ENV=production PYTHON=/venv/bin/python DATA_DIR=/data MODEL_DIR=/data/models HOME=/data \
     CODEX_HOME=/data/codex PATH=/app/node_modules/.bin:$PATH
+# Only has an effect when the container is started with the NVIDIA runtime.
+ENV NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
 EXPOSE 8080
 USER 99:100
 CMD ["node", "src/index.js"]

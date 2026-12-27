@@ -9,9 +9,9 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const LIBRARY = 'nvidia-cublas-cu12==12.9.3.13'; // must match the CUDA version ctranslate2 is built for
 
-/** Uses NVIDIA's own setting: "all" or a GPU ID turns it on; blank, "void" or "none" leaves it off. */
-export function wantsNvidia(value = process.env.NVIDIA_VISIBLE_DEVICES) {
-  return !['', 'void', 'none', 'false', 'no', 'off', '0'].includes((value ?? '').trim().toLowerCase());
+/** The CPU unless asked: SPEECH_DEVICE is "cpu" or "nvidia". */
+export function wantsNvidia(value = process.env.SPEECH_DEVICE) {
+  return ['nvidia', 'gpu', 'cuda'].includes((value ?? '').trim().toLowerCase());
 }
 
 /** Returns the folder holding the library, downloading it if needed. */

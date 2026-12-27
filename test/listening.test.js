@@ -159,8 +159,8 @@ test('notices say where text goes, old speech expires, results add up', () => {
 });
 
 test('nvidia: off unless asked for', () => {
-  for (const v of [undefined, '', ' ', 'void', 'none', 'false']) assert.equal(wantsNvidia(v ?? ''), false, String(v));
-  for (const v of ['all', 'GPU-7f326d12', '1']) assert.equal(wantsNvidia(v), true, v);
+  for (const v of ['', ' ', 'cpu', 'none', 'all', 'nvida']) assert.equal(wantsNvidia(v), false, v);
+  for (const v of ['nvidia', ' NVIDIA ', 'cuda']) assert.equal(wantsNvidia(v), true, v);
 });
 
 test('nvidia: uses the card when it works, and falls back to the CPU whenever it does not', async () => {

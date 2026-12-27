@@ -148,7 +148,7 @@ If the card can't be used, the bot says why in its log and carries on with the C
 1. Install the **Nvidia Driver** plugin from Community Applications.
 2. In **memebot > Edit**, turn on **Advanced View** and add `--runtime=nvidia` to the start of
    **Extra Parameters**.
-3. On the same page, set **NVIDIA GPU** to `all`, set **Speech model** to
+3. On the same page, set **Speech-to-text runs on** to `nvidia`, set **Speech model** to
    `large-v3-turbo`, and press **Apply**.
 
 **With Docker Compose**
@@ -157,7 +157,7 @@ If the card can't be used, the bot says why in its log and carries on with the C
    [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 2. Add these lines to `.env`:
 
-        NVIDIA_VISIBLE_DEVICES=all
+        SPEECH_DEVICE=nvidia
         WHISPER_MODEL=large-v3-turbo
 
 3. Next to `compose.yaml`, create `compose.override.yaml` (needs Docker Compose 2.30 or newer):
@@ -168,7 +168,8 @@ If the card can't be used, the bot says why in its log and carries on with the C
 
 4. Run `docker compose up -d`.
 
-The log should say `Whisper is ready on the NVIDIA GPU`.
+The log should say `Whisper is ready on the NVIDIA GPU`. If you have several cards, set
+`NVIDIA_VISIBLE_DEVICES` to one card's ID to choose which is used.
 
 ## Installing on Unraid
 
