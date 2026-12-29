@@ -24,6 +24,33 @@ export const credit = ({ kind, source }) => (kind === 'caption' ? '-# Captioned 
   : kind === 'drawing' ? '-# Drawn by AI for this conversation'
     : `-# [from ${new URL(source).hostname.replace(/^www\./, '')}](<${source}>)`);
 
+const at = (ms) => `<t:${Math.floor(ms / 1000)}:R>`; // Discord shows it as "5 minutes ago"
+
+/** The reply to /memes status. call is null when it isn't in one. */
+export function status({ style, picky, channelId, version, speech, signedIn, call }) {
+  const lines = [
+    `**Style:** ${style}`,
+    `**Picky:** memes need ${picky}/10`,
+    `**Memes go to:** ${channelId ? `<#${channelId}>` : 'the channel where `/memes start` is used'}`,
+    `**ChatGPT:** ${signedIn ? 'signed in' : 'not signed in'}`,
+    `**Speech-to-text:** ${speech}`,
+  ];
+  if (!call) lines.push('**Voice:** not in a call. Use `/memes start` to begin.');
+  else {
+    const { waiting } = call;
+    lines.push(
+      `**Voice:** listening in <#${call.voiceId}>, started ${at(call.startedAt)}`,
+      `**Right now:** ${typeof waiting === 'string' ? waiting : `${waiting.reason === 'gap' ? 'pausing after the last meme, next check' : 'next check'} ${at(waiting.until)}`}`,
+      ...(call.game ? [`**Game:** ${call.game}`] : []),
+      '', '**This session**',
+      ...call.results.map(([k, v]) => `${k}: ${v}`),
+      `Votes: 👍 ${call.votes.up}  👎 ${call.votes.down}`,
+      `Checks for a meme: ${call.checks}`,
+    );
+  }
+  return [...lines, '', `-# memebot ${version}`].join('\n').slice(0, 1950);
+}
+
 /** Session numbers for the live page, as [label, value] rows. */
 export function results({ posted, people, delay, audio, dropped, errors }) {
   const share = (n) => `${n} of ${audio.packets} packets (${audio.packets ? (100 * n / audio.packets).toFixed(1) : '0.0'}%)`;

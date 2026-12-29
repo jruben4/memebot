@@ -210,7 +210,8 @@ in the `data` folder, so keep flash and appdata backups private.
 | `/memes channel` | Sets where memes go (needs Manage Server) |
 | `/memes ignoreme` | Opts you out of transcription, or back in |
 | `/memes picky` | Sets how funny a meme must be, from 1 to 10 (needs Manage Server). Starts at 7 |
-| `/memes style` | Sets where memes come from (needs Manage Server). See [Meme styles](#meme-styles) |
+| `/memes status` | Shows the settings, whether it's in a call, and how the session is going |
+| `/memes style` | Shows where memes come from, or changes it (needs Manage Server). See [Meme styles](#meme-styles) |
 | `/memes relearn` | Starts learning your taste from scratch (needs Manage Server) |
 | `/memes stop` | Leaves the voice channel |
 

@@ -9,7 +9,7 @@ import { canSeeGames, gameIn } from './game.js';
 import { STYLES } from './diagnostics.js';
 import { History, thumb } from './history.js';
 import { decide, lately } from './rejoin.js';
-import { arrival, notice } from './report.js';
+import { arrival, notice, results, status as statusText } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE, Store } from './store.js';
 import { tryout } from './tryout.js';
@@ -39,13 +39,14 @@ const command = new SlashCommandBuilder().setName('memes').setDescription('Finds
   .addSubcommand((s) => s.setName('start').setDescription('Join your voice channel and start finding memes'))
   .addSubcommand((s) => s.setName('stop').setDescription('Leave the voice channel'))
   .addSubcommand((s) => s.setName('now').setDescription('Find a meme for the last couple of minutes right now'))
+  .addSubcommand((s) => s.setName('status').setDescription("Show my settings, and how the current session is going"))
   .addSubcommand((s) => s.setName('test').setDescription('Make a meme from text you type, no voice call needed (needs Manage Server)')
     .addStringOption((o) => o.setName('text').setDescription('What just happened, or what the joke is about').setRequired(true).setMaxLength(1000)))
   .addSubcommand((s) => s.setName('ignoreme').setDescription('Stop (or resume) transcribing you'))
   .addSubcommand((s) => s.setName('picky').setDescription(`How funny a meme must be to get posted (starts at ${DEFAULT_PICKY}, needs Manage Server)`)
     .addIntegerOption((o) => o.setName('score').setDescription('1 posts nearly anything, 10 almost nothing').setRequired(true).setMinValue(1).setMaxValue(10)))
-  .addSubcommand((s) => s.setName('style').setDescription('How I come up with memes (needs Manage Server)')
-    .addStringOption((o) => o.setName('style').setDescription('Where memes come from').setRequired(true).addChoices(
+  .addSubcommand((s) => s.setName('style').setDescription('Show or change how I come up with memes')
+    .addStringOption((o) => o.setName('style').setDescription('Leave empty to see the current style. Changing it needs Manage Server').addChoices(
       { name: 'Find existing memes', value: 'find' },
       { name: 'Caption classic meme templates', value: 'caption' },
       { name: 'Draw new pictures with AI (uses the most ChatGPT allowance)', value: 'draw' },
@@ -248,15 +249,31 @@ async function picky({ guildId, memberPermissions, options }) {
 }
 
 async function style({ guildId, memberPermissions, options }) {
-  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
   const before = store.style[guildId] ?? DEFAULT_STYLE;
   const chosen = options.getString('style');
+  if (!chosen) return `The current style is **${STYLES[before]}**. To change it, run \`/memes style\` and pick one of the choices.`;
+  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
   store.setStyle(guildId, chosen);
   return `Style: **${STYLES[chosen]}** (it was ${STYLES[before]}). The next meme will use it.${chosen === 'draw'
     ? ' Each drawing uses several times the ChatGPT allowance of a found meme and can take a few minutes.' : ''}`;
 }
 
-const handlers = { test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
+async function status({ guildId }) {
+  const session = sessions.get(guildId);
+  const memes = session?.record.memes ?? [];
+  const sum = (key) => memes.reduce((n, m) => n + m[key], 0);
+  return statusText({
+    style: STYLES[store.style[guildId] ?? DEFAULT_STYLE], picky: store.picky[guildId] ?? DEFAULT_PICKY,
+    channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
+    speech: transcriber.ready ? `ready on the ${transcriber.device}` : 'still loading',
+    call: session && {
+      voiceId: session.voice.id, startedAt: session.record.startedAt, waiting: session.waiting(), results: results(session.numbers()),
+      game: gameIn(session.voice, (id) => store.ignored.has(id)), votes: { up: sum('up'), down: sum('down') }, checks: session.record.checks.length,
+    },
+  });
+}
+
+const handlers = { status, test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.inCachedGuild()) return;

@@ -10,7 +10,7 @@ import { VoiceReceiver } from '@discordjs/voice';
 import { Listener, RATE } from '../src/listener.js';
 import { wantsNvidia } from '../src/nvidia.js';
 import { Transcriber } from '../src/transcriber.js';
-import { arrival, notice, recent, results } from '../src/report.js';
+import { arrival, notice, recent, results, status } from '../src/report.js';
 const OpusScript = createRequire(import.meta.url)('opusscript');
 
 const KEY = randomBytes(32);
@@ -207,4 +207,15 @@ class WhisperModel:
     assert.equal(first.error, 'Whisper stopped'); assert.equal(second.text, '1000');
     assert.match(said[0], /ran out of memory/);
   } finally { console.error = original; clearInterval(awake); t.close(); }
+});
+
+test('status: settings alone when idle, session numbers during a call', () => {
+  const base = { style: 'Draw new pictures', picky: 7, channelId: '5', version: '1', speech: 'ready on the CPU', signedIn: true, call: null };
+  const idle = status(base); assert.match(idle, /Draw new pictures[^]*7\/10[^]*<#5>[^]*not in a call/); assert.doesNotMatch(idle, /This session/);
+  assert.match(status({ ...base, channelId: undefined, signedIn: false }), /where `\/memes start` is used[^]*not signed in/);
+  const call = { voiceId: '9', startedAt: 5000, waiting: { until: 90000, reason: 'gap' }, results: [['Memes posted', '2']], game: 'PUBG', votes: { up: 3, down: 1 }, checks: 4 };
+  const busy = status({ ...base, call });
+  assert.match(busy, /listening in <#9>, started <t:5:R>[^]*pausing after the last meme, next check <t:90:R>[^]*PUBG[^]*Memes posted: 2\nVotes: 👍 3 {2}👎 1\nChecks for a meme: 4/);
+  assert.match(status({ ...base, call: { ...call, waiting: 'Looking now', game: '' } }), /Right now:\*\* Looking now/);
+  assert.ok(status({ ...base, call: { ...call, results: Array(200).fill(['Someone', '12 clips understood']) } }).length < 2000);
 });
