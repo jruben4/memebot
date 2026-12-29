@@ -9,7 +9,7 @@ export function recent(lines, now = Date.now()) {
 export function notice({ voiceId }) {
   return `🎧 **I'm listening** in <#${voiceId}> and turning speech into text to find memes that fit.\n`
     + 'Audio is never saved, and the text is erased after 2 minutes. Until then it goes to OpenAI, with the name of the game Discord shows you playing, to pick a meme and can be watched live on our home network. '
-    + 'Short search phrases go to image search engines.\n'
+    + 'When I look for existing memes, short search phrases go to image search engines.\n'
     + 'Our server keeps the memes, a sentence on why each was picked, votes, search phrases, and how much each person was heard.\n'
     + 'React 👍 or 👎 to a meme to teach me what you find funny. Use `/memes ignoreme` to opt out or `/memes stop` to end it.';
 }

@@ -1,12 +1,13 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Codex } from '../src/codex.js';
+import { artPrompt, captionMeme, drawCaptions, drawMeme } from '../src/create.js';
 import { checkRows, sessionRows } from '../src/diagnostics.js';
 import { earlierPrompt, findMeme, tastePrompt, transcript } from '../src/director.js';
 import { canSeeGames, gameIn } from '../src/game.js';
@@ -14,6 +15,7 @@ import { History, thumb } from '../src/history.js';
 import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
 import { decide, lately } from '../src/rejoin.js';
 import { Store } from '../src/store.js';
+import { TEMPLATES, templatePicture } from '../src/templates.js';
 import { localHost, Web } from '../src/web.js';
 
 const PNG = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(9000)]);
@@ -51,7 +53,7 @@ test('codex: answers, sends pictures, has no command tools, saves nothing said',
   let usage; assert.deepEqual(await codex.ask({ onUsage: (u) => { usage = u; }, prompt: 'SECRETPHRASE', schema, images: [{ data: PNG, ext: 'png' }] }), { choice: 2 });
   assert.equal(usage.output_tokens, 1);
   const sent = JSON.stringify(requests[0]);
-  assert.match(sent, /SECRETPHRASE/); assert.match(sent, /data:image/); assert.match(sent, /find existing internet memes/);
+  assert.match(sent, /SECRETPHRASE/); assert.match(sent, /data:image/); assert.match(sent, /help a Discord bot post memes/);
   assert.doesNotMatch(sent, /exec_command\b.{0,40}cmd|spawn_agent|"shell"/);
   for (const f of readdirSync(codex.home, { recursive: true, withFileTypes: true })) {
     if (f.isFile()) assert.ok(!readFileSync(join(f.parentPath, f.name)).includes('SECRETPHRASE'), f.name);
@@ -201,7 +203,7 @@ test('survives one failed search, reports when all fail', async () => {
 test('settings survive a restart; a damaged opt-out list is refused', () => {
   const dir = mkdtempSync(join(tmpdir(), 'store-')); const s = new Store(dir);
   s.setIgnored('a', true); s.setIgnored('b', true); s.setIgnored('a', false); s.setChannel('g', 'c');
-  s.setPicky('g', 8); assert.equal(new Store(dir).picky.g, 8);
+  s.setStyle('g', 'draw'); assert.equal(new Store(dir).style.g, 'draw'); s.setPicky('g', 8); assert.equal(new Store(dir).picky.g, 8);
   for (let i = 0; i < 502; i++) s.addPosted(`u${i}`);
   const again = new Store(dir);
   assert.deepEqual([...again.ignored], ['b']); assert.equal(again.channels.g, 'c');
@@ -227,6 +229,67 @@ test('game: what most of the call is playing, and never asks for what is switche
     assert.equal(await canSeeGames('t', answer(1 << 15)), false); assert.equal(await canSeeGames('t', answer(1 << 12, false)), false);
     assert.equal(await canSeeGames('t', async () => { throw new Error('offline'); }), false);
   } finally { console.error = original; }
+});
+
+const make = (how, answer, o = {}) => {
+  const trace = {}; const asked = []; const notes = [];
+  return how({ lines, trace, ask: async (q) => { asked.push(q); return answer; }, note: (t) => notes.push(t), minScore: 7, ...o }).then((meme) => ({ meme, trace, asked, notes }));
+};
+
+test('templates: every one has a text box for each slot, inside the picture', () => {
+  for (const [id, { name, file, use, slots, boxes }] of Object.entries(TEMPLATES)) {
+    assert.ok(name && use && ['png', 'jpg'].includes(file), id); assert.equal(slots.length, boxes.length, id);
+    for (const [x, y, w, h, color] of boxes) assert.ok(x >= 0 && y >= 0 && w > 0.1 && h > 0.04 && x + w <= 1.001 && y + h <= 1.001 && ['black', 'white'].includes(color), id);
+  }
+});
+
+test('captions: best idea wins, weak or repeated templates are left out, and nothing said is kept', async () => {
+  const option = (template, score, ...texts) => ({ template, texts, score, about: `about ${template}`, why: 'Crashed again.' });
+  const answer = { verdict: 'yes', funny: true, options: [option('fine', 5, 'a', 'b'), option('gru', 8, 'drive', 'win', 'ocean\n now'), option('nope', 10, 'x')] };
+  let job; const o = { used: ['pooh'], templateDir: '/x', picture: async (id, dir) => Buffer.from(`${dir}/${id}`), draw: async (j) => { job = j; return Buffer.from('jpeg'); } };
+  const { meme, trace, asked } = await make(captionMeme, answer, o);
+  assert.deepEqual([meme.kind, meme.template, meme.score, meme.ext, meme.about, meme.source], ['caption', 'gru', 8, 'jpg', 'about gru', undefined]);
+  assert.deepEqual(job.texts, ['drive', 'win', 'ocean now', '']); assert.equal(job.picture.toString(), '/x/gru'); assert.equal(job.boxes.length, 4);
+  assert.match(asked[0].prompt, /gru \(Gru's Plan\)/); assert.doesNotMatch(asked[0].prompt, /pooh|Dave/);
+  assert.ok(!asked[0].schema.properties.options.items.properties.template.enum.includes('pooh'));
+  const rows = Object.fromEntries(checkRows({ ...trace, style: 'caption' })); assert.equal(rows.Style, 'Caption classic templates'); assert.equal(rows['Idea 2'], "Gru's Plan; funny 8/10; picked");
+  assert.doesNotMatch(JSON.stringify(trace), /ocean|drove/);
+  const low = await make(captionMeme, answer, { ...o, minScore: 9 }); assert.equal(low.meme, null); assert.equal(low.trace.outcome, 'below_bar');
+  assert.equal((await make(captionMeme, answer, { ...o, minScore: 9, force: true })).meme.score, 8);
+  for (const bad of [{ verdict: 'dull', funny: false, options: [] }, { verdict: 'yes', funny: true, options: [option('fine', 9, ' ', '')] }]) assert.equal((await make(captionMeme, bad, o)).trace.outcome, 'not_funny');
+});
+
+test('captions: drawn on the picture, and templates are downloaded once', async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'tpl-')), 'templates'); let gets = 0;
+  const get = async (url) => { gets++; assert.match(url, /^https:\/\/raw\.githubusercontent\.com\/jacebrowning\/memegen\/[0-9a-f]{40}\/templates\/fine\/default\.png$/); return { data: readFileSync(new URL('../icon.png', import.meta.url)) }; };
+  const picture = await templatePicture('fine', dir, { get }); assert.deepEqual(await templatePicture('fine', dir, { get }), picture); assert.equal(gets, 1);
+  const python = process.env.TEST_PYTHON; const draw = (texts) => drawCaptions({ picture, boxes: TEMPLATES.fine.boxes, texts, python });
+  const [plain, short, long] = await Promise.all([draw(['', '']), draw(['oh no', '']), draw(['word '.repeat(60), `${'x'.repeat(120)}`])]);
+  for (const d of [plain, short, long]) assert.equal(imageType(d), 'jpg');
+  assert.notDeepEqual(plain, short);
+  await assert.rejects(drawCaptions({ picture: Buffer.from('not a picture'), boxes: [], texts: [], python }), /captions/);
+});
+
+test('drawings: only a good idea gets drawn, and the artist never sees the conversation', async () => {
+  const idea = { verdict: 'yes', funny: true, scene: 'A raccoon steers a sinking car', words: 'Shortcut', score: 8, about: 'raccoon', why: 'Crashed.' };
+  let request; const art = async (r) => { request = r; return { data: PNG, ext: 'png' }; };
+  const { meme } = await make(drawMeme, idea, { art }); assert.deepEqual([meme.kind, meme.ext, meme.about], ['drawing', 'png', 'raccoon']);
+  assert.match(request.prompt, /raccoon steers[^]*"Shortcut"[^]*No real people/); assert.doesNotMatch(request.prompt, /drove|Dave|Person 1/);
+  assert.match(artPrompt({ scene: 'x', words: '' }), /No text anywhere/);
+  request = null; assert.equal((await make(drawMeme, { ...idea, score: 5 }, { art })).trace.outcome, 'below_bar'); assert.equal(request, null);
+  assert.equal((await make(drawMeme, idea, { art: async () => null })).trace.outcome, 'not_drawn');
+});
+
+test('codex drawing: collects the picture, cleans up, and reports limits', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'art-')); const bin = join(home, 'fake'); const seen = join(home, 'seen');
+  const fake = (body) => { writeFileSync(bin, `#!/bin/sh\necho "$@" > ${seen}\n${body}\n`); chmodSync(bin, 0o755); };
+  const png = new URL('../icon.png', import.meta.url).pathname; const codex = new Codex({ home, bin });
+  fake(`mkdir -p "$CODEX_HOME/generated_images/t"; cp ${png} "$CODEX_HOME/generated_images/t/a.png"; echo '{"type":"turn.completed","usage":{"input_tokens":3}}'`);
+  let usage; const got = await codex.draw({ prompt: 'x', onUsage: (u) => { usage = u; } });
+  assert.equal(got.ext, 'png'); assert.deepEqual(got.data, readFileSync(png)); assert.equal(usage.input_tokens, 3);
+  assert.ok(!existsSync(join(home, 'generated_images'))); assert.match(readFileSync(seen, 'utf8'), /image_generation=true.*artist\.md/);
+  fake(`echo '{"type":"turn.completed"}'`); assert.equal(await codex.draw({ prompt: 'x' }), null);
+  fake(`echo '{"type":"turn.failed","error":{"message":"You hit your usage limit"}}'`); await assert.rejects(codex.draw({ prompt: 'x' }), /usage limit/);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {

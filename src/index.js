@@ -6,11 +6,12 @@ import {
 import { Codex } from './codex.js';
 import { LOOK_AT } from './director.js';
 import { canSeeGames } from './game.js';
+import { STYLES } from './diagnostics.js';
 import { History, thumb } from './history.js';
 import { decide, lately } from './rejoin.js';
 import { arrival, notice } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
-import { DEFAULT_PICKY, Store } from './store.js';
+import { DEFAULT_PICKY, DEFAULT_STYLE, Store } from './store.js';
 import { Transcriber } from './transcriber.js';
 import { Web } from './web.js';
 
@@ -40,6 +41,12 @@ const command = new SlashCommandBuilder().setName('memes').setDescription('Finds
   .addSubcommand((s) => s.setName('ignoreme').setDescription('Stop (or resume) transcribing you'))
   .addSubcommand((s) => s.setName('picky').setDescription(`How funny a meme must be to get posted (starts at ${DEFAULT_PICKY}, needs Manage Server)`)
     .addIntegerOption((o) => o.setName('score').setDescription('1 posts nearly anything, 10 almost nothing').setRequired(true).setMinValue(1).setMaxValue(10)))
+  .addSubcommand((s) => s.setName('style').setDescription('How I come up with memes (needs Manage Server)')
+    .addStringOption((o) => o.setName('style').setDescription('Where memes come from').setRequired(true).addChoices(
+      { name: 'Find existing memes', value: 'find' },
+      { name: 'Caption classic meme templates', value: 'caption' },
+      { name: 'Draw new pictures with AI (uses the most ChatGPT allowance)', value: 'draw' },
+    )))
   .addSubcommand((s) => s.setName('relearn').setDescription('Forget what votes have taught me so far (needs Manage Server)'))
   .addSubcommand((s) => s.setName('channel').setDescription('Choose where memes are posted (needs Manage Server)')
     .addChannelOption((o) => o.setName('channel').setDescription('Text channel').setRequired(true).addChannelTypes(ChannelType.GuildText)));
@@ -218,7 +225,16 @@ async function picky({ guildId, memberPermissions, options }) {
   return `Memes now need to score at least ${score} out of 10 (it was ${before}). This takes effect right away.`;
 }
 
-const handlers = { start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
+async function style({ guildId, memberPermissions, options }) {
+  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
+  const before = store.style[guildId] ?? DEFAULT_STYLE;
+  const chosen = options.getString('style');
+  store.setStyle(guildId, chosen);
+  return `Style: **${STYLES[chosen]}** (it was ${STYLES[before]}). The next meme will use it.${chosen === 'draw'
+    ? ' Each drawing uses several times the ChatGPT allowance of a found meme and can take a few minutes.' : ''}`;
+}
+
+const handlers = { style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.inCachedGuild()) return;

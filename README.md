@@ -3,7 +3,8 @@
 # Meme bot
 
 Listens to a Discord voice channel, transcribes it on your server, and posts
-existing memes that fit the conversation.
+memes that fit the conversation. It can find existing ones, caption classic templates,
+or draw new pictures.
 
     voice -> Whisper (your server) -> Codex: is this funny? what to search for?
           -> SearXNG image search -> Codex looks at 10 pictures -> best one, or none
@@ -208,6 +209,7 @@ in the `data` folder, so keep flash and appdata backups private.
 | `/memes channel` | Sets where memes go (needs Manage Server) |
 | `/memes ignoreme` | Opts you out of transcription, or back in |
 | `/memes picky` | Sets how funny a meme must be, from 1 to 10 (needs Manage Server). Starts at 7 |
+| `/memes style` | Sets where memes come from (needs Manage Server). See [Meme styles](#meme-styles) |
 | `/memes relearn` | Starts learning your taste from scratch (needs Manage Server) |
 | `/memes stop` | Leaves the voice channel |
 
@@ -218,6 +220,22 @@ If the bot crashes during a call, it comes back when it restarts, as long as som
 is still there and it was gone less than 10 minutes. It posts the listening notice
 again first. After 3 crashes in an hour it stays out until you run `/memes start`.
 Stopping, restarting or updating it yourself doesn't bring it back.
+
+## Meme styles
+
+`/memes style` sets one of these for the whole server:
+
+| Style | What you get | ChatGPT allowance |
+|---|---|---|
+| **Find existing memes** (default) | Real memes from image search | The bot looks at up to 10 pictures for each one |
+| **Caption classic templates** | A well-known template with a new caption about what just happened | The least: one short text request |
+| **Draw new pictures** | A new picture drawn by AI | The most: several times a found meme. Each one can take a few minutes |
+
+Votes teach the bot in every style. Captions and drawings are scored by the AI that wrote
+them, so if weak ones get through, raise `/memes picky`.
+
+Templates come from the [memegen](https://github.com/jacebrowning/memegen) project. Each is downloaded
+from GitHub the first time it's used and kept in `templates` in the data folder.
 
 ## Live page
 
@@ -261,9 +279,10 @@ Change values in `.env` and run `docker compose up -d`, or on Unraid use
 
 Audio stays in memory on your server. The last 2 minutes of text go to OpenAI
 through Codex, with speakers shown as "Person 1", "Person 2". Names people say
-aloud are still in that text. If Presence Intent is on, the name of the game most people
-in the call are playing goes too, but not who is playing it. Short search phrases go to the search engines
-SearXNG uses. Transcripts are erased after 2 minutes and never written to disk.
+aloud are still in that text. Drawings are made by OpenAI from a short description the AI
+writes, which is told to leave out names and quotes. If Presence Intent is on, the name of the game most people
+in the call are playing goes too, but not who is playing it. When finding existing memes, short search
+phrases go to the search engines SearXNG uses. Transcripts are erased after 2 minutes and never written to disk.
 
 The bot does save: posted memes, a one-sentence reason for each, vote totals (not
 who voted), session results including each person's name and clip count, search phrases, the game,

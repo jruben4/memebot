@@ -63,9 +63,9 @@ export class History {
     this.save(day);
   }
 
-  addMeme(record, { id, about, why, score, source, title, ext, data }) {
+  addMeme(record, { id, about, why, score, source, title, ext, data, kind, template }) {
     const meme = {
-      id, at: Date.now(), about: tidy(about, 120), why: tidy(why, 250), score, title: tidy(title, 150), source, file: `${id}.${ext}`, up: 0, down: 0,
+      id, at: Date.now(), about: tidy(about, 120), why: tidy(why, 250), score, title: tidy(title, 150), source, file: `${id}.${ext}`, up: 0, down: 0, kind, template,
     };
     try {
       writeFileSync(join(this.pictures, meme.file), data);
@@ -119,6 +119,12 @@ export class History {
   earlier(guildId, now = Date.now()) {
     return [...this.memes.values()].filter(({ session, meme }) => session.guildId === guildId && now - meme.at < 7 * 864e5 && meme.about)
       .map(({ meme }) => meme.about).reverse().slice(0, 25);
+  }
+
+  /** Templates used lately, so the bot doesn't lean on a favorite. */
+  templates(guildId, most = 8) {
+    return [...this.memes.values()].filter(({ session, meme }) => session.guildId === guildId && meme.template)
+      .map(({ meme }) => meme.template).slice(-most);
   }
 
   /** For the live page: newest day first. */

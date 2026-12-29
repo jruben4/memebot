@@ -1,17 +1,23 @@
 // One listening session in one server.
+import { join } from 'node:path';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { entersState, joinVoiceChannel, VoiceConnectionStatus as V } from '@discordjs/voice';
+import { captionMeme, drawMeme } from './create.js';
 import { findMeme } from './director.js';
+import { STYLES } from './diagnostics.js';
 import { gameIn } from './game.js';
 import { Listener, RATE } from './listener.js';
 import { recent, results } from './report.js';
-import { DEFAULT_PICKY } from './store.js';
+import { DEFAULT_PICKY, DEFAULT_STYLE } from './store.js';
 
 export const REMOVE_ID = 'memes:remove';
 const removeButton = () => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(REMOVE_ID).setLabel('Remove').setStyle(ButtonStyle.Secondary),
 );
 const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
+const credit = ({ kind, source }) => (kind === 'caption' ? '-# Captioned for this conversation'
+  : kind === 'drawing' ? '-# Drawn by AI for this conversation'
+    : `-# [from ${new URL(source).hostname.replace(/^www\./, '')}](<${source}>)`);
 const RETRY_MS = 10 * 60 * 1000;
 
 export class Session {
@@ -104,23 +110,25 @@ export class Session {
     this.looking = new AbortController();
     const { signal } = this.looking;
     const { codex, store, history } = this.deps;
-    const trace = { at: Date.now(), trigger: force ? 'now' : 'auto' };
+    const trace = { at: Date.now(), trigger: force ? 'now' : 'auto', style: this.style() };
     try {
-      const meme = await findMeme({
+      const make = { find: findMeme, caption: captionMeme, draw: drawMeme }[trace.style];
+      const meme = await make({
         lines: recent(this.lines), force, seen: store.posted, taste: history.taste(this.guild.id),
         earlier: history.earlier(this.guild.id), signal, trace,
         channel: this.voice.name, game: gameIn(this.voice, (id) => store.ignored.has(id)), minScore: this.minScore(),
         note: (text) => this.note(text), ask: (question) => codex.ask(question),
+        art: (request) => codex.draw(request), used: history.templates(this.guild.id), templateDir: join(store.dir, 'templates'),
       });
       signal.throwIfAborted();
       if (!meme) return false;
       const post = await this.message.channel.send({
-        content: `-# [from ${new URL(meme.source).hostname.replace(/^www\./, '')}](<${meme.source}>)`,
+        content: credit(meme),
         files: [new AttachmentBuilder(meme.data, { name: `meme.${meme.ext}` })],
         components: [removeButton()],
       });
       this.offerVotes(post);
-      store.addPosted(meme.image);
+      if (meme.image) store.addPosted(meme.image);
       this.posted++;
       trace.outcome = 'posted';
       trace.memeId = post.id;
@@ -146,6 +154,10 @@ export class Session {
       this.looking = null;
       this.addCheck(trace, signal.aborted);
     }
+  }
+
+  style() {
+    return this.deps.store.style[this.guild.id] ?? DEFAULT_STYLE;
   }
 
   minScore() {
@@ -206,7 +218,7 @@ export class Session {
   /** What the live page shows. */
   view() {
     const lines = recent(this.lines).map(({ name, text, at }) => ({ name, text, at }));
-    return { server: this.guild.name, voice: this.voice.name, results: results(this.numbers()), lines, notes: recent(this.notes), waiting: this.waiting(), minScore: this.minScore() };
+    return { server: this.guild.name, voice: this.voice.name, results: results(this.numbers()), lines, notes: recent(this.notes), waiting: this.waiting(), minScore: this.minScore(), style: STYLES[this.style()] };
   }
 
   /** Someone opted out: drop everything of theirs, including a request in progress. */

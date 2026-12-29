@@ -6,11 +6,13 @@ const some = (rows) => rows.filter(([, v]) => v !== undefined && v !== '' && v !
 
 export const OUTCOMES = {
   posted: 'Posted a meme', not_funny: 'Nothing worth a meme', no_pictures: 'No usable pictures', none_fit: 'No picture fit',
-  repeat: 'Only repeats', below_bar: 'Not funny enough', cancelled: 'Cancelled', error: 'Error',
+  repeat: 'Only repeats', below_bar: 'Not funny enough', not_drawn: 'The picture came back empty', cancelled: 'Cancelled', error: 'Error',
 };
 const VERDICTS = {
   yes: 'Yes', dull: 'No: dull', unclear: 'No: hard to follow', too_short: 'No: too little talk', only_memes: 'No: only about memes or the bot', off_limits: 'No: not a joking matter',
 };
+
+export const STYLES = { find: 'Find existing memes', caption: 'Caption classic templates', draw: 'Draw new pictures' };
 
 export function checkRows(c) {
   const t = c.ms ?? {};
@@ -19,6 +21,7 @@ export function checkRows(c) {
     ['Result', OUTCOMES[c.outcome] ?? c.outcome],
     ['Error', c.error],
     ['Talk it had to go on', c.lines && `${c.lines} lines, ${c.words} words`],
+    ['Style', STYLES[c.style]],
     ['Game', c.game],
     ['Worth a meme?', VERDICTS[c.verdict] ?? c.verdict],
     ...(c.searches ?? []).map((s) => [`Search: ${s.phrase}`, s.error ? `failed: ${s.error}` : `${s.found} found${s.down ? `; engines down: ${s.down}` : ''}`]),
@@ -26,8 +29,9 @@ export function checkRows(c) {
     ['Left to try', c.shortlisted],
     ['Downloads that failed', counts(c.failed)],
     ...(c.candidates ?? []).map((p, i) => [`Picture ${i + 1}`, `${p.title || 'untitled'} (${p.site})${p.score === undefined ? '' : `; funny ${p.score}/10`}${p.repeatOf ? `; rejected as a repeat of "${p.repeatOf}"` : ''}${p.picked ? '; picked' : ''}`]),
+    ...(c.templates ?? []).map((p, i) => [`Idea ${i + 1}`, `${p.name}; funny ${p.score}/10${p.picked ? '; picked' : ''}`]),
     ['Funny score needed', c.minScore],
-    ['Time', t.total && `${secs(t.total)} total${['idea', 'search', 'download', 'pick'].filter((k) => t[k]).map((k) => `, ${k} ${secs(t[k])}`).join('')}`],
+    ['Time', t.total && `${secs(t.total)} total${['idea', 'search', 'download', 'pick', 'draw'].filter((k) => t[k]).map((k) => `, ${k} ${secs(t[k])}`).join('')}`],
     ['Codex tokens', c.tokens && `${c.tokens.in} in (${c.tokens.cached} cached), ${c.tokens.out} out, ${c.tokens.calls} request${c.tokens.calls === 1 ? '' : 's'}`],
     ['Shown for context', c.context && `${c.context.earlier} earlier memes, ${c.context.liked} liked, ${c.context.disliked} disliked`],
   ]);

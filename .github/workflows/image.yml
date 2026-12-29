@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install numpy
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install numpy pillow==11.3.0
       - run: npm test
         env:
           TEST_PYTHON: /tmp/venv/bin/python

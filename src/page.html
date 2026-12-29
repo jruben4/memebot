@@ -66,7 +66,7 @@
   const card = (m) => el('figure', {},
     el('img', { src: `meme/${m.file}`, alt: m.about || m.title, loading: 'lazy' }),
     el('figcaption', {}, el('div', {}, m.why || m.about || m.title), el('div', {}, `👍 ${m.up}  👎 ${m.down}${m.score ? `  ·  funny ${m.score}/10` : ''}`),
-      el('small', {}, `${time(m.at)}${m.why && m.about ? ` · ${m.about}` : ''} · `, el('a', { href: m.source, target: '_blank', rel: 'noopener noreferrer' }, 'source'), m.removed ? ' · removed from Discord' : '')),
+      el('small', {}, `${time(m.at)}${m.why && m.about ? ` · ${m.about}` : ''} · `, m.source ? el('a', { href: m.source, target: '_blank', rel: 'noopener noreferrer' }, 'source') : m.kind === 'drawing' ? 'drawn by AI' : `captioned: ${m.title}`, m.removed ? ' · removed from Discord' : '')),
     m.details ? fold(m.id, 'Details', rows(m.details)) : '');
   const past = (s) => el('div', { className: 'session' },
     el('h3', {}, `${s.voice}, ${time(s.startedAt)} to ${time(s.lastSeen)}`),
@@ -118,7 +118,7 @@
         list(s.lines, 'Waiting for someone to talk…', (l) => [el('b', {}, l.name), l.text])),
       el('section', {}, el('h2', {}, 'What the bot is doing'),
         el('p', { className: 'next' }, typeof s.waiting === 'string' ? s.waiting : `${s.waiting.reason === 'gap' ? 'Pausing after the last meme. Next check' : 'Next check'} at ${new Date(s.waiting.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}.`),
-        el('p', { className: 'empty' }, `Memes need a funny score of ${s.minScore}/10. Change it with /memes picky.`),
+        el('p', { className: 'empty' }, `Style: ${s.style}. Memes need a funny score of ${s.minScore}/10. Change these with /memes style and /memes picky.`),
         list(s.notes, 'Nothing in the last 2 minutes.', (n) => [n.text]))), numbers('This session', s)]));
     document.getElementById('taste').replaceChildren(...taste.map((t) => learned(t, taste.length > 1)));
     if (version !== seen) { seen = version; loadHistory(); }

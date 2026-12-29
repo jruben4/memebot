@@ -1,3 +1,4 @@
 faster-whisper==1.2.1
 # Pinned because src/nvidia.js downloads the matching NVIDIA library.
 ctranslate2==4.9.5
+pillow==11.3.0

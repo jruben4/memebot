@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const DEFAULT_PICKY = 7;
+export const DEFAULT_STYLE = 'find'; // or 'caption' or 'draw'
 
 export class Store {
   constructor(dir) {
@@ -14,6 +15,7 @@ export class Store {
     this.channels = this.read('channels.json', {});
     this.posted = new Set(this.read('posted.json', []));
     this.picky = this.read('picky.json', {}); // guildId -> lowest funny score worth posting
+    this.style = this.read('style.json', {}); // guildId -> how it comes up with memes
     this.listening = this.read('listening.json', {}); // guildId -> the call it's in, to go back after a crash
     this.relearned = this.read('relearned.json', {}); // guildId -> ignore votes on memes before this time
   }
@@ -46,6 +48,11 @@ export class Store {
   setPicky(guildId, score) {
     this.picky[guildId] = score;
     this.write('picky.json', this.picky);
+  }
+
+  setStyle(guildId, style) {
+    this.style[guildId] = style;
+    this.write('style.json', this.style);
   }
 
   /** note is null once it leaves the call. A full disk shouldn't stop a session, so this never throws. */

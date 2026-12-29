@@ -7,7 +7,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/jruben4/memebot/issues</Support>
   <Project>https://github.com/jruben4/memebot</Project>
-  <Overview>Discord bot that listens to a voice channel, transcribes it on this server, and posts existing memes that fit the conversation.&#xD;
+  <Overview>Discord bot that listens to a voice channel, transcribes it on this server, and posts memes that fit the conversation: found, captioned or drawn.&#xD;
 &#xD;
 After the first start, sign in to ChatGPT (Plus or higher) from the Unraid terminal: docker exec -it memebot codex login --device-auth&#xD;
 &#xD;
