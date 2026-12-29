@@ -19,6 +19,11 @@ export function arrival({ userId, voiceId }) {
     + 'Use `/memes ignoreme` to opt out.';
 }
 
+/** The small line under a meme. */
+export const credit = ({ kind, source }) => (kind === 'caption' ? '-# Captioned for this conversation'
+  : kind === 'drawing' ? '-# Drawn by AI for this conversation'
+    : `-# [from ${new URL(source).hostname.replace(/^www\./, '')}](<${source}>)`);
+
 /** Session numbers for the live page, as [label, value] rows. */
 export function results({ posted, people, delay, audio, dropped, errors }) {
   const share = (n) => `${n} of ${audio.packets} packets (${audio.packets ? (100 * n / audio.packets).toFixed(1) : '0.0'}%)`;

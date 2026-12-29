@@ -15,6 +15,7 @@ import { History, thumb } from '../src/history.js';
 import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
 import { decide, lately } from '../src/rejoin.js';
 import { Store } from '../src/store.js';
+import { tryout } from '../src/tryout.js';
 import { TEMPLATES, templatePicture } from '../src/templates.js';
 import { localHost, Web } from '../src/web.js';
 
@@ -290,6 +291,20 @@ test('codex drawing: collects the picture, cleans up, and reports limits', async
   assert.ok(!existsSync(join(home, 'generated_images'))); assert.match(readFileSync(seen, 'utf8'), /image_generation=true.*artist\.md/);
   fake(`echo '{"type":"turn.completed"}'`); assert.equal(await codex.draw({ prompt: 'x' }), null);
   fake(`echo '{"type":"turn.failed","error":{"message":"You hit your usage limit"}}'`); await assert.rejects(codex.draw({ prompt: 'x' }), /usage limit/);
+});
+
+test('typed test: uses the set style, shows its reasoning, and saves nothing', async () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'try-'))); const history = new History(store); store.setStyle('g', 'draw');
+  const idea = { verdict: 'yes', funny: true, scene: 'A boat', words: '', score: 6, about: 'boat', why: 'It sank.' }; let prompt;
+  const codex = { ask: async (q) => { prompt = q.prompt; q.onUsage({ input_tokens: 5, output_tokens: 1 }); return idea; }, draw: async () => ({ data: PNG, ext: 'png' }) };
+  const go = () => tryout({ text: 'make a meme about boats', guildId: 'g', game: 'PUBG', codex, store, history });
+  const reply = await go(); assert.equal(reply.files[0].name, 'meme.png');
+  assert.match(reply.content, /Draw new pictures\*\*, funny 6\/10\. In a call this would be held back, where it needs 7[^]*It sank\.[^]*Drawn by AI[^]*Codex tokens: 5 in/);
+  assert.match(prompt, /typed this to try[^]*make a meme about boats[^]*playing "PUBG"[^]*ask for a meme/); assert.doesNotMatch(prompt, /Ignore talk about memes|Decide if/); assert.match(prompt, /illness, death/);
+  assert.equal(history.index().length, 0); assert.equal(store.posted.size, 0);
+  Object.assign(idea, { funny: false, verdict: 'off_limits' }); const none = await go(); assert.deepEqual(none.files, []); assert.match(none.content, /came back with nothing: nothing worth a meme[^]*not a joking matter/);
+  await make(drawMeme, idea, {}).then(({ asked }) => assert.match(asked[0].prompt, /Decide if[^]*Ignore talk about memes/));
+  await make(drawMeme, idea, { force: true }).then(({ asked }) => assert.match(asked[0].prompt, /asked for a meme right now[^]*Ignore talk about memes/));
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {

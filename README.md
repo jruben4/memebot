@@ -206,6 +206,7 @@ in the `data` folder, so keep flash and appdata backups private.
 |---|---|
 | `/memes start` | Joins your voice channel and starts finding memes |
 | `/memes now` | Looks for a meme about the last 2 minutes right away |
+| `/memes test` | Makes a meme from text you type, in the current style. No voice call needed (needs Manage Server). Only you see it, and it isn't saved |
 | `/memes channel` | Sets where memes go (needs Manage Server) |
 | `/memes ignoreme` | Opts you out of transcription, or back in |
 | `/memes picky` | Sets how funny a meme must be, from 1 to 10 (needs Manage Server). Starts at 7 |

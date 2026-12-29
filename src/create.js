@@ -2,7 +2,7 @@
 // template, or a picture drawn by AI.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { begin, SAFE, SCALE, setting, tastePrompt, VERDICT, VERDICTS } from './director.js';
+import { begin, findMeme, SAFE, SCALE, setting, tastePrompt, VERDICT, VERDICTS } from './director.js';
 import { TEMPLATES, templatePicture } from './templates.js';
 
 const SCRIPT = fileURLToPath(new URL('./caption.py', import.meta.url));
@@ -126,3 +126,6 @@ export async function drawMeme({ art, ...options }) {
   }
   return { ...drawn, kind: 'drawing', title: 'Drawn by AI', about: idea.about || 'AI drawing', why: idea.why, score: idea.score };
 }
+
+/** One for each /memes style. */
+export const MAKERS = { find: findMeme, caption: captionMeme, draw: drawMeme };

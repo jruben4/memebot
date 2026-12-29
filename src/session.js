@@ -2,12 +2,11 @@
 import { join } from 'node:path';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { entersState, joinVoiceChannel, VoiceConnectionStatus as V } from '@discordjs/voice';
-import { captionMeme, drawMeme } from './create.js';
-import { findMeme } from './director.js';
+import { MAKERS } from './create.js';
 import { STYLES } from './diagnostics.js';
 import { gameIn } from './game.js';
 import { Listener, RATE } from './listener.js';
-import { recent, results } from './report.js';
+import { credit, recent, results } from './report.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE } from './store.js';
 
 export const REMOVE_ID = 'memes:remove';
@@ -15,9 +14,6 @@ const removeButton = () => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(REMOVE_ID).setLabel('Remove').setStyle(ButtonStyle.Secondary),
 );
 const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
-const credit = ({ kind, source }) => (kind === 'caption' ? '-# Captioned for this conversation'
-  : kind === 'drawing' ? '-# Drawn by AI for this conversation'
-    : `-# [from ${new URL(source).hostname.replace(/^www\./, '')}](<${source}>)`);
 const RETRY_MS = 10 * 60 * 1000;
 
 export class Session {
@@ -112,8 +108,7 @@ export class Session {
     const { codex, store, history } = this.deps;
     const trace = { at: Date.now(), trigger: force ? 'now' : 'auto', style: this.style() };
     try {
-      const make = { find: findMeme, caption: captionMeme, draw: drawMeme }[trace.style];
-      const meme = await make({
+      const meme = await MAKERS[trace.style]({
         lines: recent(this.lines), force, seen: store.posted, taste: history.taste(this.guild.id),
         earlier: history.earlier(this.guild.id), signal, trace,
         channel: this.voice.name, game: gameIn(this.voice, (id) => store.ignored.has(id)), minScore: this.minScore(),

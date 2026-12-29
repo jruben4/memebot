@@ -5,13 +5,14 @@ import {
 } from 'discord.js';
 import { Codex } from './codex.js';
 import { LOOK_AT } from './director.js';
-import { canSeeGames } from './game.js';
+import { canSeeGames, gameIn } from './game.js';
 import { STYLES } from './diagnostics.js';
 import { History, thumb } from './history.js';
 import { decide, lately } from './rejoin.js';
 import { arrival, notice } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE, Store } from './store.js';
+import { tryout } from './tryout.js';
 import { Transcriber } from './transcriber.js';
 import { Web } from './web.js';
 
@@ -38,6 +39,8 @@ const command = new SlashCommandBuilder().setName('memes').setDescription('Finds
   .addSubcommand((s) => s.setName('start').setDescription('Join your voice channel and start finding memes'))
   .addSubcommand((s) => s.setName('stop').setDescription('Leave the voice channel'))
   .addSubcommand((s) => s.setName('now').setDescription('Find a meme for the last couple of minutes right now'))
+  .addSubcommand((s) => s.setName('test').setDescription('Make a meme from text you type, no voice call needed (needs Manage Server)')
+    .addStringOption((o) => o.setName('text').setDescription('What just happened, or what the joke is about').setRequired(true).setMaxLength(1000)))
   .addSubcommand((s) => s.setName('ignoreme').setDescription('Stop (or resume) transcribing you'))
   .addSubcommand((s) => s.setName('picky').setDescription(`How funny a meme must be to get posted (starts at ${DEFAULT_PICKY}, needs Manage Server)`)
     .addIntegerOption((o) => o.setName('score').setDescription('1 posts nearly anything, 10 almost nothing').setRequired(true).setMinValue(1).setMaxValue(10)))
@@ -189,6 +192,25 @@ async function now({ guildId }) {
   }
 }
 
+const testing = new Set(); // guildIds, one test at a time
+async function test({ guild, guildId, member, memberPermissions, options }) {
+  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to test, because it uses your ChatGPT allowance.';
+  if (testing.has(guildId)) return "I'm still working on the last test.";
+  testing.add(guildId);
+  try {
+    if (!await codex.signedIn()) return `Codex isn't signed in to ChatGPT yet. On the server, run ${LOGIN}, then try again.`;
+    return await tryout({
+      text: options.getString('text'), guildId, codex, store, history,
+      channel: member.voice?.channel?.name, game: gameIn({ guild, members: new Map([[member.id, member]]) }),
+    });
+  } catch (e) {
+    console.error(`Test failed: ${e.message}`);
+    return /usage limit/i.test(e.message) ? 'The ChatGPT allowance is used up for now.' : `That didn't work: ${e.message.slice(0, 300)}`;
+  } finally {
+    testing.delete(guildId);
+  }
+}
+
 async function ignoreMe({ user }) {
   const optingOut = !store.ignored.has(user.id);
   store.setIgnored(user.id, optingOut);
@@ -234,7 +256,7 @@ async function style({ guildId, memberPermissions, options }) {
     ? ' Each drawing uses several times the ChatGPT allowance of a found meme and can take a few minutes.' : ''}`;
 }
 
-const handlers = { style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
+const handlers = { test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.inCachedGuild()) return;
