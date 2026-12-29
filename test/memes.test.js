@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { Codex } from '../src/codex.js';
 import { checkRows, sessionRows } from '../src/diagnostics.js';
 import { earlierPrompt, findMeme, tastePrompt, transcript } from '../src/director.js';
+import { canSeeGames, gameIn } from '../src/game.js';
 import { History, thumb } from '../src/history.js';
 import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
 import { decide, lately } from '../src/rejoin.js';
@@ -179,6 +180,8 @@ test('funny score: holds back weak memes unless someone asked, and uses the chan
   const weak = await go([3, 6, 2, 1, 1]); assert.equal(weak.meme, null); assert.equal(weak.trace.outcome, 'below_bar');
   const rows = Object.fromEntries(checkRows(weak.trace)); assert.equal(rows.Result, 'Not funny enough'); assert.match(rows['Picture 2'], /funny 6\/10/); assert.equal(rows['Funny score needed'], '7');
   for (const q of weak.f.asked) assert.match(q.prompt, /channel is named "factorio"/);
+  const named = await go([3, 6, 2, 1, 1], { game: 'Hades "II"' }); assert.equal(Object.fromEntries(checkRows(named.trace)).Game, 'Hades "II"');
+  for (const q of named.f.asked) assert.ok(q.prompt.includes('playing "Hades \\"II\\""')); assert.equal(rows.Game, undefined);
   assert.equal((await go([3, 7, 2, 1, 1])).meme.score, 7); // exactly on the line counts
   assert.equal((await go([], {})).meme, null); // no scores is not a pass
   assert.equal((await go([3, 4, 2, 1, 1], { force: true })).meme.score, 4);
@@ -205,6 +208,25 @@ test('settings survive a restart; a damaged opt-out list is refused', () => {
   assert.equal(again.posted.size, 500); assert.ok(!again.posted.has('u1') && again.posted.has('u501'));
   writeFileSync(join(dir, 'ignored.json'), '["b');
   assert.throws(() => new Store(dir));
+});
+
+test('game: what most of the call is playing, and never asks for what is switched off', async () => {
+  const call = (people) => ({ // id -> [activity type, name]; ids starting with "bot" are bots
+    members: new Map(Object.keys(people).map((id) => [id, { id, user: { bot: id.startsWith('bot') } }])),
+    guild: { presences: { cache: new Map([...Object.entries(people), ['away', [0, 'Chess']]].filter(([, a]) => a).map(([id, [type, name]]) => [id, { activities: [{ type: 4, name: 'Custom Status' }, { type, name }] }])) } },
+  });
+  assert.equal(gameIn(call({ a: [0, 'PUBG'], b: [0, 'Factorio'], c: [0, 'pubg '], d: null, bot1: [0, 'Factorio'], bot2: [0, 'Factorio'] })), 'PUBG');
+  assert.equal(gameIn(call({ a: [0, 'PUBG'], b: [0, 'Factorio'] })), 'PUBG or Factorio');
+  assert.equal(gameIn(call({ a: [0, 'PUBG'], b: [0, 'Factorio'] }), (id) => id === 'a'), 'Factorio');
+  assert.equal(gameIn(call({ a: [2, 'Spotify'], b: null })), ''); assert.equal(gameIn({ members: new Map([['a', { id: 'a', user: {} }]]), guild: {} }), '');
+  assert.equal(gameIn(call({ a: [0, `x\n${'y'.repeat(200)}`] })).length, 60);
+  const answer = (flags, ok = true) => async () => ({ ok, status: 401, json: async () => ({ flags }) });
+  assert.equal(await canSeeGames('t', answer(1 << 12)), true); assert.equal(await canSeeGames('t', answer(1 << 13)), true);
+  const original = console.error; console.error = () => {};
+  try {
+    assert.equal(await canSeeGames('t', answer(1 << 15)), false); assert.equal(await canSeeGames('t', answer(1 << 12, false)), false);
+    assert.equal(await canSeeGames('t', async () => { throw new Error('offline'); }), false);
+  } finally { console.error = original; }
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {

@@ -5,6 +5,7 @@ import {
 } from 'discord.js';
 import { Codex } from './codex.js';
 import { LOOK_AT } from './director.js';
+import { canSeeGames } from './game.js';
 import { History, thumb } from './history.js';
 import { decide, lately } from './rejoin.js';
 import { arrival, notice } from './report.js';
@@ -47,8 +48,12 @@ const store = new Store(DATA);
 const history = new History(store);
 const codex = new Codex({ home: join(DATA, 'codex') });
 const transcriber = new Transcriber({ dataDir: DATA });
+const seesGames = await canSeeGames(process.env.DISCORD_TOKEN);
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessageReactions],
+  intents: [
+    GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessageReactions,
+    ...(seesGames ? [GatewayIntentBits.GuildPresences] : []),
+  ],
   partials: [Partials.Message, Partials.Reaction, Partials.User], // so votes on older memes still arrive
   allowedMentions: { parse: [] },
 });
@@ -262,6 +267,8 @@ const register = (guild) => guild.commands.set([command]).catch(logError('Could 
 client.on(Events.GuildCreate, register);
 client.once(Events.ClientReady, async (c) => {
   console.log(`memebot ${version} signed in to Discord as ${c.user.tag}`);
+  console.log(seesGames ? 'I can see which game people in the call are playing'
+    : "I can't see which game people are playing. To allow it, turn on Presence Intent on the bot's page in the Discord Developer Portal, then restart me.");
   c.guilds.cache.forEach(register);
   for (const [guildId, note] of Object.entries(store.listening)) {
     const guild = c.guilds.cache.get(guildId);

@@ -2,6 +2,7 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { entersState, joinVoiceChannel, VoiceConnectionStatus as V } from '@discordjs/voice';
 import { findMeme } from './director.js';
+import { gameIn } from './game.js';
 import { Listener, RATE } from './listener.js';
 import { recent, results } from './report.js';
 import { DEFAULT_PICKY } from './store.js';
@@ -108,7 +109,7 @@ export class Session {
       const meme = await findMeme({
         lines: recent(this.lines), force, seen: store.posted, taste: history.taste(this.guild.id),
         earlier: history.earlier(this.guild.id), signal, trace,
-        channel: this.voice.name, minScore: this.minScore(),
+        channel: this.voice.name, game: gameIn(this.voice, (id) => store.ignored.has(id)), minScore: this.minScore(),
         note: (text) => this.note(text), ask: (question) => codex.ask(question),
       });
       signal.throwIfAborted();

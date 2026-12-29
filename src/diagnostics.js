@@ -19,6 +19,7 @@ export function checkRows(c) {
     ['Result', OUTCOMES[c.outcome] ?? c.outcome],
     ['Error', c.error],
     ['Talk it had to go on', c.lines && `${c.lines} lines, ${c.words} words`],
+    ['Game', c.game],
     ['Worth a meme?', VERDICTS[c.verdict] ?? c.verdict],
     ...(c.searches ?? []).map((s) => [`Search: ${s.phrase}`, s.error ? `failed: ${s.error}` : `${s.found} found${s.down ? `; engines down: ${s.down}` : ''}`]),
     ['Filtered out', counts(c.skipped)],

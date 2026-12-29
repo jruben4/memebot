@@ -39,8 +39,10 @@ Each install needs its own bot. Two copies can't share a token.
 1. Go to https://discord.com/developers/applications and choose **New Application**.
    Give it a name.
 2. Open the **Bot** page, choose **Reset Token**, and copy the token. Treat it like a
-   password: anyone who has it controls your bot. No "Privileged Gateway Intents"
-   are needed.
+   password: anyone who has it controls your bot.
+   - Optional: on the same page, turn on **Presence Intent** and save. The bot can then
+     see which game people in the call are playing, and picks better memes for it.
+     Without it, the bot goes by the voice channel's name.
 3. Open the **OAuth2** page and find **URL Generator**.
    - Under **Scopes**, tick `bot` and `applications.commands`.
    - Under **Bot Permissions**, tick **View Channels**, **Send Messages**,
@@ -246,6 +248,9 @@ Change values in `.env` and run `docker compose up -d`, or on Unraid use
 - **Not funny enough, or too quiet:** raise or lower `/memes picky`. Each meme's score is
   in the history, so compare scores with votes to find your number
 - **Too many or too few memes:** `MINUTES_BETWEEN_MEMES`, `CHECK_SECONDS`, `MIN_NEW_WORDS`
+- **Memes don't fit the game:** turn on **Presence Intent** in the Discord Developer Portal, under
+  **Bot**, and restart. People also need Discord's activity sharing on. **Details** on
+  each meme shows the game it saw
 - **Memes don't fit:** try `CODEX_MODEL=gpt-6.1-terra` (uses more of your allowance)
 - **Learned the wrong taste:** run `/memes relearn`
 - **Misheard words:** `WHISPER_MODEL=medium.en`, if your CPU keeps up. Check **Delay after
@@ -256,12 +261,13 @@ Change values in `.env` and run `docker compose up -d`, or on Unraid use
 
 Audio stays in memory on your server. The last 2 minutes of text go to OpenAI
 through Codex, with speakers shown as "Person 1", "Person 2". Names people say
-aloud are still in that text. Short search phrases go to the search engines
+aloud are still in that text. If Presence Intent is on, the name of the game most people
+in the call are playing goes too, but not who is playing it. Short search phrases go to the search engines
 SearXNG uses. Transcripts are erased after 2 minutes and never written to disk.
 
 The bot does save: posted memes, a one-sentence reason for each, vote totals (not
-who voted), session results including each person's name and clip count, search phrases and
-other debugging details for every check, opt-outs,
+who voted), session results including each person's name and clip count, search phrases, the game,
+and other debugging details for every check, opt-outs,
 the chosen channel, and which call it's in while it's listening. The reason is written by the AI, which is told not to quote
 or name anyone. `/memes ignoreme` also removes that person from saved results.
 
