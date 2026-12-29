@@ -14,6 +14,7 @@ import { canSeeGames, gameIn } from '../src/game.js';
 import { History, thumb } from '../src/history.js';
 import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
 import { decide, lately } from '../src/rejoin.js';
+import { Session } from '../src/session.js';
 import { Store } from '../src/store.js';
 import { tryout } from '../src/tryout.js';
 import { TEMPLATES, templatePicture } from '../src/templates.js';
@@ -305,6 +306,15 @@ test('typed test: uses the set style, shows its reasoning, and saves nothing', a
   Object.assign(idea, { funny: false, verdict: 'off_limits' }); const none = await go(); assert.deepEqual(none.files, []); assert.match(none.content, /came back with nothing: nothing worth a meme[^]*not a joking matter/);
   await make(drawMeme, idea, {}).then(({ asked }) => assert.match(asked[0].prompt, /Decide if[^]*Ignore talk about memes/));
   await make(drawMeme, idea, { force: true }).then(({ asked }) => assert.match(asked[0].prompt, /asked for a meme right now[^]*Ignore talk about memes/));
+});
+
+test('frequency: a server\'s choice beats the container settings, and works mid-call', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'freq-')); const store = new Store(dir); const container = { checkMs: 90000, gapMs: 180000, minWords: 25 };
+  assert.deepEqual(store.pace('g', container), { gapMs: 180000, checkMs: 90000 });
+  store.setMinutes('g', 1); assert.deepEqual(new Store(dir).pace('g', container), { gapMs: 60000, checkMs: 60000 }); assert.equal(store.pace('other', container).gapMs, 180000);
+  let looks = 0; const s = Object.assign(Object.create(Session.prototype), { lines: [], notes: [], guild: { id: 'g' }, record: { startedAt: 1e6 }, nextCheck: 0, lastMeme: 1e6, newWords: 99, deps: { store, pace: container }, look: async () => { looks++; } });
+  store.setMinutes('g', 10); s.tick(1e6 + 9.9 * 60000 - 9 * 60000); assert.equal(looks, 0); assert.deepEqual(s.waiting(1e6 + 1), { until: 1e6 + 600000, reason: 'gap' });
+  store.setMinutes('g', 1); s.record.lastSeen = 1e6 + 60000; s.tick(1e6 + 60000); assert.equal(looks, 1); assert.equal(s.nextCheck, 1e6 + 120000);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {

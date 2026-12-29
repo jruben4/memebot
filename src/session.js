@@ -28,7 +28,7 @@ export class Session {
     this.errors = 0;
     this.posted = 0;
     this.newWords = 0;
-    this.nextCheck = Date.now() + deps.pace.checkMs;
+    this.nextCheck = Date.now() + this.pace().checkMs;
     this.lastMeme = 0;
     this.ended = new AbortController();
     this.record = {
@@ -94,8 +94,9 @@ export class Session {
     this.notes = recent(this.notes, now);
     if (now - (this.record.lastSeen ?? this.record.startedAt) > 60000) this.save(); // so a crash loses a minute at most
     if (this.looking || now < this.nextCheck) return;
-    if (now - this.lastMeme < this.deps.pace.gapMs || this.newWords < this.deps.pace.minWords) return;
-    this.nextCheck = now + this.deps.pace.checkMs;
+    const { checkMs, gapMs } = this.pace();
+    if (now - this.lastMeme < gapMs || this.newWords < this.deps.pace.minWords) return;
+    this.nextCheck = now + checkMs;
     this.newWords = 0;
     this.look().catch(() => {}); // look() has already reported it
   }
@@ -106,7 +107,7 @@ export class Session {
     this.looking = new AbortController();
     const { signal } = this.looking;
     const { codex, store, history } = this.deps;
-    const trace = { at: Date.now(), trigger: force ? 'now' : 'auto', style: this.style() };
+    const trace = { at: Date.now(), trigger: force ? 'now' : 'auto', style: this.style(), gapMs: this.pace().gapMs };
     try {
       const meme = await MAKERS[trace.style]({
         lines: recent(this.lines), force, seen: store.posted, taste: history.taste(this.guild.id),
@@ -149,6 +150,10 @@ export class Session {
       this.looking = null;
       this.addCheck(trace, signal.aborted);
     }
+  }
+
+  pace() {
+    return this.deps.store.pace(this.guild.id, this.deps.pace);
   }
 
   style() {
@@ -203,7 +208,8 @@ export class Session {
 
   /** Why nothing is happening right now, for the live page. */
   waiting(now = Date.now()) {
-    const { gapMs, minWords } = this.deps.pace;
+    const { minWords } = this.deps.pace;
+    const { gapMs } = this.pace();
     if (this.looking) return 'Looking for a meme now…';
     const until = Math.max(this.nextCheck, this.lastMeme + gapMs);
     if (now < until) return { until, reason: this.lastMeme + gapMs >= this.nextCheck ? 'gap' : 'check' };

@@ -9,7 +9,7 @@ import { canSeeGames, gameIn } from './game.js';
 import { STYLES } from './diagnostics.js';
 import { History, thumb } from './history.js';
 import { decide, lately } from './rejoin.js';
-import { arrival, notice, results, status as statusText } from './report.js';
+import { arrival, frequency as describePace, notice, results, status as statusText } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE, Store } from './store.js';
 import { tryout } from './tryout.js';
@@ -45,6 +45,8 @@ const command = new SlashCommandBuilder().setName('memes').setDescription('Finds
   .addSubcommand((s) => s.setName('ignoreme').setDescription('Stop (or resume) transcribing you'))
   .addSubcommand((s) => s.setName('picky').setDescription(`How funny a meme must be to get posted (starts at ${DEFAULT_PICKY}, needs Manage Server)`)
     .addIntegerOption((o) => o.setName('score').setDescription('1 posts nearly anything, 10 almost nothing').setRequired(true).setMinValue(1).setMaxValue(10)))
+  .addSubcommand((s) => s.setName('frequency').setDescription('Show or change how often I post memes')
+    .addIntegerOption((o) => o.setName('minutes').setDescription('Shortest time between memes. Leave empty to see it. Changing it needs Manage Server').setMinValue(1).setMaxValue(60)))
   .addSubcommand((s) => s.setName('style').setDescription('Show or change how I come up with memes')
     .addStringOption((o) => o.setName('style').setDescription('Leave empty to see the current style. Changing it needs Manage Server').addChoices(
       { name: 'Find existing memes', value: 'find' },
@@ -248,6 +250,14 @@ async function picky({ guildId, memberPermissions, options }) {
   return `Memes now need to score at least ${score} out of 10 (it was ${before}). This takes effect right away.`;
 }
 
+async function frequency({ guildId, memberPermissions, options }) {
+  const minutes = options.getInteger('minutes');
+  if (!minutes) return `Right now it's ${describePace(store.pace(guildId, pace))}. To change it, run \`/memes frequency\` with a number of minutes.`;
+  if (!memberPermissions.has(P.ManageGuild)) return 'You need the Manage Server permission to change this.';
+  store.setMinutes(guildId, minutes);
+  return `Done: ${describePace(store.pace(guildId, pace))}. I still skip it when nothing is funny enough.`;
+}
+
 async function style({ guildId, memberPermissions, options }) {
   const before = store.style[guildId] ?? DEFAULT_STYLE;
   const chosen = options.getString('style');
@@ -264,7 +274,7 @@ async function status({ guildId }) {
   const sum = (key) => memes.reduce((n, m) => n + m[key], 0);
   return statusText({
     style: STYLES[store.style[guildId] ?? DEFAULT_STYLE], picky: store.picky[guildId] ?? DEFAULT_PICKY,
-    channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
+    pace: store.pace(guildId, pace), channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
     speech: transcriber.ready ? `ready on the ${transcriber.device}` : 'still loading',
     call: session && {
       voiceId: session.voice.id, startedAt: session.record.startedAt, waiting: session.waiting(), results: results(session.numbers()),
@@ -273,7 +283,7 @@ async function status({ guildId }) {
   });
 }
 
-const handlers = { status, test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
+const handlers = { frequency, status, test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.inCachedGuild()) return;

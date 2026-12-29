@@ -15,6 +15,7 @@ export class Store {
     this.channels = this.read('channels.json', {});
     this.posted = new Set(this.read('posted.json', []));
     this.picky = this.read('picky.json', {}); // guildId -> lowest funny score worth posting
+    this.minutes = this.read('minutes.json', {}); // guildId -> shortest time between memes
     this.style = this.read('style.json', {}); // guildId -> how it comes up with memes
     this.listening = this.read('listening.json', {}); // guildId -> the call it's in, to go back after a crash
     this.relearned = this.read('relearned.json', {}); // guildId -> ignore votes on memes before this time
@@ -48,6 +49,17 @@ export class Store {
   setPicky(guildId, score) {
     this.picky[guildId] = score;
     this.write('picky.json', this.picky);
+  }
+
+  setMinutes(guildId, minutes) {
+    this.minutes[guildId] = minutes;
+    this.write('minutes.json', this.minutes);
+  }
+
+  /** How long to wait after a meme, and between checks. A server's own choice beats the container's settings. */
+  pace(guildId, { checkMs, gapMs }) {
+    const chosen = this.minutes[guildId] * 60000;
+    return chosen ? { gapMs: chosen, checkMs: Math.min(checkMs, chosen) } : { gapMs, checkMs };
   }
 
   setStyle(guildId, style) {

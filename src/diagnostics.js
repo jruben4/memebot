@@ -22,6 +22,7 @@ export function checkRows(c) {
     ['Error', c.error],
     ['Talk it had to go on', c.lines && `${c.lines} lines, ${c.words} words`],
     ['Style', STYLES[c.style]],
+    ['Shortest time between memes', c.gapMs === undefined ? undefined : `${c.gapMs / 60000} min`],
     ['Game', c.game],
     ['Worth a meme?', VERDICTS[c.verdict] ?? c.verdict],
     ...(c.searches ?? []).map((s) => [`Search: ${s.phrase}`, s.error ? `failed: ${s.error}` : `${s.found} found${s.down ? `; engines down: ${s.down}` : ''}`]),

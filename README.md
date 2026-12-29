@@ -211,6 +211,7 @@ in the `data` folder, so keep flash and appdata backups private.
 | `/memes ignoreme` | Opts you out of transcription, or back in |
 | `/memes picky` | Sets how funny a meme must be, from 1 to 10 (needs Manage Server). Starts at 7 |
 | `/memes status` | Shows the settings, whether it's in a call, and how the session is going |
+| `/memes frequency` | Shows how often it can post, or changes it: the shortest time between memes, from 1 to 60 minutes (needs Manage Server) |
 | `/memes style` | Shows where memes come from, or changes it (needs Manage Server). See [Meme styles](#meme-styles) |
 | `/memes relearn` | Starts learning your taste from scratch (needs Manage Server) |
 | `/memes stop` | Leaves the voice channel |
@@ -267,7 +268,8 @@ Change values in `.env` and run `docker compose up -d`, or on Unraid use
 
 - **Not funny enough, or too quiet:** raise or lower `/memes picky`. Each meme's score is
   in the history, so compare scores with votes to find your number
-- **Too many or too few memes:** `MINUTES_BETWEEN_MEMES`, `CHECK_SECONDS`, `MIN_NEW_WORDS`
+- **Too many or too few memes:** use `/memes frequency`. It overrides `MINUTES_BETWEEN_MEMES`.
+  For finer control: `MINUTES_BETWEEN_MEMES`, `CHECK_SECONDS`, `MIN_NEW_WORDS`
 - **Memes don't fit the game:** turn on **Presence Intent** in the Discord Developer Portal, under
   **Bot**, and restart. People also need Discord's activity sharing on. **Details** on
   each meme shows the game it saw

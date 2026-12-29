@@ -26,11 +26,15 @@ export const credit = ({ kind, source }) => (kind === 'caption' ? '-# Captioned 
 
 const at = (ms) => `<t:${Math.floor(ms / 1000)}:R>`; // Discord shows it as "5 minutes ago"
 
+/** pace: { gapMs, checkMs } */
+export const frequency = ({ gapMs, checkMs }) => `at most one meme every ${gapMs === 60000 ? 'minute' : `${gapMs / 60000} minutes`}, looking for one every ${checkMs / 1000} seconds`;
+
 /** The reply to /memes status. call is null when it isn't in one. */
-export function status({ style, picky, channelId, version, speech, signedIn, call }) {
+export function status({ style, picky, pace, channelId, version, speech, signedIn, call }) {
   const lines = [
     `**Style:** ${style}`,
     `**Picky:** memes need ${picky}/10`,
+    `**Frequency:** ${frequency(pace)}`,
     `**Memes go to:** ${channelId ? `<#${channelId}>` : 'the channel where `/memes start` is used'}`,
     `**ChatGPT:** ${signedIn ? 'signed in' : 'not signed in'}`,
     `**Speech-to-text:** ${speech}`,
