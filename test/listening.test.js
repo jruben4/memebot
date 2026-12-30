@@ -224,7 +224,7 @@ test('status: settings alone when idle, session numbers during a call', () => {
 });
 
 test('connection: stays open between commands, so only the first one is slow', async () => {
-  let opened = 0; const server = http.createServer((q, s) => { s.setHeader('content-type', 'application/json'); s.end('{"url":"x"}'); }).on('connection', () => { opened++; });
+  let opened = 0; const server = http.createServer((q, s) => { s.setHeader('content-type', 'application/json'); s.setHeader('connection', 'keep-alive'); /* without a time limit hint, which would hide the problem */ s.end('{"url":"x"}'); }).on('connection', () => { opened++; });
   server.keepAliveTimeout = 60000; await new Promise((r) => server.listen(0, r));
   const rest = new REST({ agent: openAgent(), api: `http://127.0.0.1:${server.address().port}`, version: '10' }); const ping = () => rest.get('/gateway', { auth: false });
   const stop = keepOpen(ping, 5500); await new Promise((r) => setTimeout(r, 6500)); // longer than the usual 4 or 5 seconds
