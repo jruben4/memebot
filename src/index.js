@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, PermissionFlagsBits as P, SlashCommandBuilder,
+  ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, PermissionFlagsBits as P, SlashCommandBuilder, Routes,
 } from 'discord.js';
 import { Codex } from './codex.js';
 import { LOOK_AT } from './director.js';
 import { canSeeGames, gameIn } from './game.js';
+import { keepOpen, lateBy, openAgent } from './connection.js';
 import { STYLES } from './diagnostics.js';
 import { History, thumb } from './history.js';
 import { decide, lately } from './rejoin.js';
@@ -69,6 +70,7 @@ const client = new Client({
   ],
   partials: [Partials.Message, Partials.Reaction, Partials.User], // so votes on older memes still arrive
   allowedMentions: { parse: [] },
+  rest: { agent: openAgent() },
 });
 const sessions = new Map(); // guildId -> Session
 const starting = new Set();
@@ -297,6 +299,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await interaction.editReply(await handlers[interaction.options.getSubcommand()](interaction));
     }
   } catch (e) {
+    if (e.code === 10062) {
+      console.error(lateBy(interaction.createdTimestamp));
+      return;
+    }
     console.error('Command failed:', e);
     if (interaction.isChatInputCommand()) await interaction.editReply("Something went wrong. Check the bot's log.").catch(() => {});
   }
@@ -335,6 +341,7 @@ client.once(Events.ClientReady, async (c) => {
   console.log(seesGames ? 'I can see which game people in the call are playing'
     : "I can't see which game people are playing. To allow it, turn on Presence Intent on the bot's page in the Discord Developer Portal, then restart me.");
   c.guilds.cache.forEach(register);
+  keepOpen(() => c.rest.get(Routes.gateway(), { auth: false }));
   for (const [guildId, note] of Object.entries(store.listening)) {
     const guild = c.guilds.cache.get(guildId);
     if (guild) rejoin(guild, note).catch(logError('Could not rejoin the call'));

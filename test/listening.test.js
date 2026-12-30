@@ -1,3 +1,6 @@
+import http from 'node:http';
+import { REST } from 'discord.js';
+import { keepOpen, lateBy, openAgent } from '../src/connection.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
@@ -218,4 +221,14 @@ test('status: settings alone when idle, session numbers during a call', () => {
   assert.match(busy, /listening in <#9>, started <t:5:R>[^]*pausing after the last meme, next check <t:90:R>[^]*PUBG[^]*Memes posted: 2\nVotes: 👍 3 {2}👎 1\nChecks for a meme: 4/);
   assert.match(status({ ...base, call: { ...call, waiting: 'Looking now', game: '' } }), /Right now:\*\* Looking now/);
   assert.ok(status({ ...base, call: { ...call, results: Array(200).fill(['Someone', '12 clips understood']) } }).length < 2000);
+});
+
+test('connection: stays open between commands, so only the first one is slow', async () => {
+  let opened = 0; const server = http.createServer((q, s) => { s.setHeader('content-type', 'application/json'); s.end('{"url":"x"}'); }).on('connection', () => { opened++; });
+  server.keepAliveTimeout = 60000; await new Promise((r) => server.listen(0, r));
+  const rest = new REST({ agent: openAgent(), api: `http://127.0.0.1:${server.address().port}`, version: '10' }); const ping = () => rest.get('/gateway', { auth: false });
+  const stop = keepOpen(ping, 5500); await new Promise((r) => setTimeout(r, 6500)); // longer than the usual 4 or 5 seconds
+  await ping(); stop(); assert.equal(opened, 2);
+  server.closeAllConnections(); server.close();
+  assert.match(lateBy(1000, 4400), /took 3\.4s/);
 });
