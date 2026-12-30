@@ -213,8 +213,8 @@ class WhisperModel:
 });
 
 test('status: settings alone when idle, session numbers during a call', () => {
-  const base = { style: 'Draw new pictures', picky: 7, pace: { gapMs: 180000, checkMs: 90000 }, channelId: '5', version: '1', speech: 'ready on the CPU', signedIn: true, call: null };
-  const idle = status(base); assert.match(idle, /Draw new pictures[^]*7\/10[^]*every 3 minutes, looking for one every 90 seconds[^]*<#5>[^]*not in a call/); assert.doesNotMatch(idle, /This session/);
+  const base = { style: 'Draw new pictures', picky: 7, pace: { gapMs: 180000, checkMs: 90000 }, auto: true, channelId: '5', version: '1', speech: 'ready on the CPU', signedIn: true, call: null };
+  const idle = status(base); assert.match(idle, /Draw new pictures[^]*7\/10[^]*every 3 minutes, looking for one every 90 seconds[^]*on for you[^]*<#5>[^]*not in a call/); assert.doesNotMatch(idle, /This session/);
   assert.match(status({ ...base, channelId: undefined, signedIn: false }), /where `\/memes start` is used[^]*not signed in/);
   const call = { voiceId: '9', startedAt: 5000, waiting: { until: 90000, reason: 'gap' }, results: [['Memes posted', '2']], game: 'PUBG', votes: { up: 3, down: 1 }, checks: 4 };
   const busy = status({ ...base, call });

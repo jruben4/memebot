@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, PermissionFlagsBits as P, SlashCommandBuilder, Routes,
 } from 'discord.js';
+import { Auto } from './auto.js';
 import { Codex } from './codex.js';
 import { LOOK_AT } from './director.js';
 import { canSeeGames, gameIn } from './game.js';
@@ -39,6 +40,9 @@ const LOGIN = '`docker exec -it memebot codex login --device-auth`';
 const command = new SlashCommandBuilder().setName('memes').setDescription('Finds memes that fit your voice chat')
   .addSubcommand((s) => s.setName('start').setDescription('Join your voice channel and start finding memes'))
   .addSubcommand((s) => s.setName('stop').setDescription('Leave the voice channel'))
+  .addSubcommand((s) => s.setName('auto').setDescription('Automeme: join by myself when you enter a voice channel, and leave when you do')
+    .addStringOption((o) => o.setName('automeme').setDescription('Only changes it for you. Leave empty to see if it is on')
+      .addChoices({ name: 'On', value: 'on' }, { name: 'Off', value: 'off' })))
   .addSubcommand((s) => s.setName('now').setDescription('Find a meme for the last couple of minutes right now'))
   .addSubcommand((s) => s.setName('status').setDescription("Show my settings, and how the current session is going"))
   .addSubcommand((s) => s.setName('test').setDescription('Make a meme from text you type, no voice call needed (needs Manage Server)')
@@ -74,6 +78,7 @@ const client = new Client({
 });
 const sessions = new Map(); // guildId -> Session
 const starting = new Set();
+let quitting = false;
 const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const deps = {
@@ -94,6 +99,8 @@ const deps = {
     if (sessions.get(session.guild.id) !== session) return;
     sessions.delete(session.guild.id);
     store.setListening(session.guild.id, null);
+    auto.quiet.add(session.voice.id); // cleared once the people with automeme on have left
+    checkAuto(session.guild);
   },
 };
 
@@ -112,29 +119,34 @@ async function start(interaction) {
   const voice = interaction.member.voice?.channel;
   if (!voice) return 'Join a voice channel first, then run this again.';
   if (sessions.has(guildId) || starting.has(guildId)) return "I'm already listening in this server.";
-  starting.add(guildId);
+  const { problem, text } = await begin({ voice, fallback: interaction.channel });
+  return problem ?? text;
+}
+
+/** Checks everything a session needs, then starts it. Resolves to { problem } or { text }, with the channel if it can be used. */
+async function begin({ voice, fallback, ...options }) {
+  const { guild } = voice;
+  starting.add(guild.id);
   try {
     const { me } = guild.members;
-    if (!voice.permissionsFor(me)?.has([P.ViewChannel, P.Connect])) return `I need permission to view and connect to <#${voice.id}>.`;
-    const chosen = store.channels[guildId];
-    const channel = chosen ? await guild.channels.fetch(chosen).catch(() => null) : interaction.channel;
-    if (!channel) return "I can't find the channel memes are set to go to. Pick another with `/memes channel`.";
-    const problem = missing(channel, me);
-    if (problem) return problem;
-
-    if (!await codex.signedIn()) return `Codex isn't signed in to ChatGPT yet. On the server, run ${LOGIN}, then try again.`;
-
-    return await listen({ voice, channel });
+    const chosen = store.channels[guild.id];
+    const channel = chosen ? await guild.channels.fetch(chosen).catch(() => null) : fallback;
+    if (!channel) return { problem: "I can't find the channel memes are set to go to. Pick another with `/memes channel`." };
+    const cantPost = missing(channel, me);
+    if (cantPost) return { problem: cantPost };
+    if (!voice.permissionsFor(me)?.has([P.ViewChannel, P.Connect])) return { problem: `I need permission to view and connect to <#${voice.id}>.`, channel };
+    if (!await codex.signedIn()) return { problem: `Codex isn't signed in to ChatGPT yet. On the server, run ${LOGIN}, then try again.`, channel };
+    return { text: await listen({ voice, channel, ...options }) };
   } finally {
-    starting.delete(guildId);
+    starting.delete(guild.id);
   }
 }
 
-async function listen({ voice, channel, intro = '', rejoins = [] }) {
+async function listen({ voice, channel, intro = '', rejoins = [], auto = false, mention = [] }) {
   const guildId = voice.guild.id;
   // Tell everyone before listening, never after.
-  const message = await channel.send(intro + notice({ voiceId: voice.id }));
-  const session = new Session({ voice, message, deps });
+  const message = await channel.send({ content: intro + notice({ voiceId: voice.id }), allowedMentions: { users: mention } });
+  const session = new Session({ voice, message, deps, auto });
   sessions.set(guildId, session);
   try {
     await session.connected();
@@ -143,8 +155,37 @@ async function listen({ voice, channel, intro = '', rejoins = [] }) {
     await session.stop("I couldn't connect to the voice channel.");
     return "I couldn't connect. Check the bot's log.";
   }
-  store.setListening(guildId, { voiceId: voice.id, channelId: channel.id, seen: Date.now(), rejoins });
+  store.setListening(guildId, { voiceId: voice.id, channelId: channel.id, seen: Date.now(), rejoins, auto });
   return `I'm listening. Memes will go to <#${channel.id}>.`;
+}
+
+const auto = new Auto({
+  store, session: (guildId) => sessions.get(guildId), canStart: (guildId) => !starting.has(guildId) && !quitting,
+  async begin(voice, people) {
+    const { guild } = voice;
+    // Nobody typed a command, so make sure everyone there hears about it.
+    const others = [...voice.members.values()].filter((m) => !m.user.bot && !people.includes(m) && !store.ignored.has(m.id)).map((m) => m.id);
+    const fallback = await guild.channels.fetch(store.auto[guild.id][people[0].id]).catch(() => null);
+    const intro = `${others.length ? `${others.map((id) => `<@${id}>`).join(' ')} ` : ''}I joined because ${people.map((m) => m.displayName).join(' and ')} turned on automeme.\n`;
+    const { problem, channel } = await begin({ voice, fallback, auto: true, intro, mention: others });
+    if (problem) {
+      console.error(`Automeme could not start: ${problem}`);
+      await channel?.send(`Automeme couldn't start: ${problem}`).catch(() => {});
+    }
+    return sessions.get(guild.id)?.voice.id === voice.id;
+  },
+});
+const checkAuto = (guild) => setImmediate(() => auto.check(guild).catch(logError('Automeme')));
+
+async function autoMeme({ guild, guildId, user, channel, options }) {
+  const choice = options.getString('automeme');
+  const on = Boolean(store.auto[guildId]?.[user.id]);
+  if (!choice) return `Automeme is **${on ? 'on' : 'off'}** for you. Change it with \`/memes auto\` and a choice.`;
+  store.setAuto(guildId, user.id, choice === 'on' ? channel.id : null);
+  checkAuto(guild); // they may be in a call already
+  if (choice === 'off') return "Automeme is **off** for you. I won't join by myself when you do.";
+  const goesTo = store.channels[guildId] ?? channel.id;
+  return `Automeme is **on** for you. I'll join when you enter a voice channel, and leave once everyone with automeme on has left. Memes will go to <#${goesTo}>. This stays on until you turn it off.`;
 }
 
 /** Goes back to the call it was in when it crashed. */
@@ -160,13 +201,14 @@ async function rejoin(guild, note) {
     const channel = await guild.channels.fetch(note.channelId).catch(() => null);
     if (!voice?.members.some((m) => !m.user.bot) || !channel || missing(channel, me)) return;
     if (answer === 'too many') {
+      auto.quiet.add(note.voiceId);
       console.error("Not rejoining: I've crashed too often in the last hour");
       await channel.send("I keep crashing, so I'm staying out of the call. The bot's log has details. Use `/memes start` to try again.");
       return;
     }
     if (!voice.permissionsFor(me)?.has([P.ViewChannel, P.Connect]) || !await codex.signedIn()) return;
     console.log(`Rejoining ${voice.name} after a crash`);
-    console.log(await listen({ voice, channel, intro: 'I crashed and restarted, so I came back.\n', rejoins: [...lately(note), Date.now()] }));
+    console.log(await listen({ voice, channel, intro: 'I crashed and restarted, so I came back.\n', rejoins: [...lately(note), Date.now()], auto: note.auto }));
   } finally {
     starting.delete(guild.id);
   }
@@ -270,22 +312,23 @@ async function style({ guildId, memberPermissions, options }) {
     ? ' Each drawing uses several times the ChatGPT allowance of a found meme and can take a few minutes.' : ''}`;
 }
 
-async function status({ guildId }) {
+async function status({ guildId, user }) {
   const session = sessions.get(guildId);
   const memes = session?.record.memes ?? [];
   const sum = (key) => memes.reduce((n, m) => n + m[key], 0);
   return statusText({
     style: STYLES[store.style[guildId] ?? DEFAULT_STYLE], picky: store.picky[guildId] ?? DEFAULT_PICKY,
-    pace: store.pace(guildId, pace), channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
+    pace: store.pace(guildId, pace), auto: store.auto[guildId]?.[user.id], channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
     speech: transcriber.ready ? `ready on the ${transcriber.device}` : 'still loading',
     call: session && {
+      auto: session.auto,
       voiceId: session.voice.id, startedAt: session.record.startedAt, waiting: session.waiting(), results: results(session.numbers()),
       game: gameIn(session.voice, (id) => store.ignored.has(id)), votes: { up: sum('up'), down: sum('down') }, checks: session.record.checks.length,
     },
   });
 }
 
-const handlers = { frequency, status, test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
+const handlers = { auto: autoMeme, frequency, status, test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.inCachedGuild()) return;
@@ -319,12 +362,14 @@ client.on(Events.MessageReactionRemove, onVote(-1));
 
 client.on(Events.VoiceStateUpdate, (before, after) => {
   const session = sessions.get(after.guild.id);
-  if (!session || before.channelId === after.channelId) return;
+  if (before.channelId === after.channelId) return;
   if (after.id === client.user.id) {
     // Moved by an admin: people there haven't seen the notice, so stop.
-    if (after.channelId && after.channelId !== session.voice.id) session.stop('I was moved to another channel, so I stopped.');
+    if (session && after.channelId && after.channelId !== session.voice.id) session.stop('I was moved to another channel, so I stopped.');
     return;
   }
+  checkAuto(after.guild);
+  if (!session) return;
   if (after.channelId === session.voice.id && !after.member?.user.bot && !store.ignored.has(after.id)) {
     session.message.channel.send({
       content: arrival({ userId: after.id, voiceId: session.voice.id }),
@@ -342,15 +387,14 @@ client.once(Events.ClientReady, async (c) => {
     : "I can't see which game people are playing. To allow it, turn on Presence Intent on the bot's page in the Discord Developer Portal, then restart me.");
   c.guilds.cache.forEach(register);
   keepOpen(() => c.rest.get(Routes.gateway(), { auth: false }));
-  for (const [guildId, note] of Object.entries(store.listening)) {
-    const guild = c.guilds.cache.get(guildId);
-    if (guild) rejoin(guild, note).catch(logError('Could not rejoin the call'));
+  for (const guild of c.guilds.cache.values()) {
+    const note = store.listening[guild.id];
+    (note ? rejoin(guild, note).catch(logError('Could not rejoin the call')) : Promise.resolve()).then(() => checkAuto(guild));
   }
   console.log(await codex.signedIn() ? 'Codex is signed in' : `Codex is NOT signed in. Run: ${LOGIN.replaceAll('`', '')}`);
 });
 client.on(Events.Error, logError('Discord'));
 
-let quitting = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     if (quitting) return;

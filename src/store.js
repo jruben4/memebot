@@ -15,6 +15,7 @@ export class Store {
     this.channels = this.read('channels.json', {});
     this.posted = new Set(this.read('posted.json', []));
     this.picky = this.read('picky.json', {}); // guildId -> lowest funny score worth posting
+    this.auto = this.read('auto.json', {}); // guildId -> { userId: the channel they turned it on in }
     this.minutes = this.read('minutes.json', {}); // guildId -> shortest time between memes
     this.style = this.read('style.json', {}); // guildId -> how it comes up with memes
     this.listening = this.read('listening.json', {}); // guildId -> the call it's in, to go back after a crash
@@ -49,6 +50,14 @@ export class Store {
   setPicky(guildId, score) {
     this.picky[guildId] = score;
     this.write('picky.json', this.picky);
+  }
+
+  /** channelId is null to turn it off. */
+  setAuto(guildId, userId, channelId) {
+    const people = { ...this.auto[guildId] };
+    if (channelId) people[userId] = channelId; else delete people[userId];
+    this.auto[guildId] = people;
+    this.write('auto.json', this.auto);
   }
 
   setMinutes(guildId, minutes) {

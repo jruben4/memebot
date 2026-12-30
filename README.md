@@ -205,6 +205,7 @@ in the `data` folder, so keep flash and appdata backups private.
 | Command | What it does |
 |---|---|
 | `/memes start` | Joins your voice channel and starts finding memes |
+| `/memes auto` | Turns automeme on or off for you: the bot joins by itself when you enter a voice channel. See [Automeme](#automeme) |
 | `/memes now` | Looks for a meme about the last 2 minutes right away |
 | `/memes test` | Makes a meme from text you type, in the current style. No voice call needed (needs Manage Server). Only you see it, and it isn't saved |
 | `/memes channel` | Sets where memes go (needs Manage Server) |
@@ -222,7 +223,20 @@ on a meme, which also counts as a 👎.
 If the bot crashes during a call, it comes back when it restarts, as long as someone
 is still there and it was gone less than 10 minutes. It posts the listening notice
 again first. After 3 crashes in an hour it stays out until you run `/memes start`.
-Stopping, restarting or updating it yourself doesn't bring it back.
+Stopping, restarting or updating it yourself doesn't bring it back, unless someone in the
+call has automeme on.
+
+## Automeme
+
+`/memes auto` is off for everyone until they turn it on for themselves. Then the bot joins when
+they enter a voice channel and leaves once everyone with automeme on has left. The choice is
+saved, so it's still on after they leave the server and come back.
+
+- Each time it joins, it posts the listening notice and mentions the others in the call.
+- Memes go to the channel set with `/memes channel`, or else where automeme was turned on.
+- After `/memes stop`, it stays out until everyone with automeme on has left that channel.
+- A session started with `/memes start` runs until everyone leaves, as usual.
+- It can be in one voice channel at a time, and it never follows anyone into the AFK channel.
 
 ## Meme styles
 

@@ -15,6 +15,7 @@ import { History, thumb } from '../src/history.js';
 import { download, imageType, isPublic, searchImages, shortlist } from '../src/images.js';
 import { decide, lately } from '../src/rejoin.js';
 import { Session } from '../src/session.js';
+import { Auto } from '../src/auto.js';
 import { Store } from '../src/store.js';
 import { tryout } from '../src/tryout.js';
 import { TEMPLATES, templatePicture } from '../src/templates.js';
@@ -315,6 +316,31 @@ test('frequency: a server\'s choice beats the container settings, and works mid-
   let looks = 0; const s = Object.assign(Object.create(Session.prototype), { lines: [], notes: [], guild: { id: 'g' }, record: { startedAt: 1e6 }, nextCheck: 0, lastMeme: 1e6, newWords: 99, deps: { store, pace: container }, look: async () => { looks++; } });
   store.setMinutes('g', 10); s.tick(1e6 + 9.9 * 60000 - 9 * 60000); assert.equal(looks, 0); assert.deepEqual(s.waiting(1e6 + 1), { until: 1e6 + 600000, reason: 'gap' });
   store.setMinutes('g', 1); s.record.lastSeen = 1e6 + 60000; s.tick(1e6 + 60000); assert.equal(looks, 1); assert.equal(s.nextCheck, 1e6 + 120000);
+});
+
+test('automeme: joins for people who turned it on, and leaves after the last of them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'auto-')); const store = new Store(dir); const guild = { id: 'g', afkChannelId: 'afk', channels: { cache: new Map() } };
+  for (const id of ['a', 'b', 'afk']) guild.channels.cache.set(id, { id, guild, members: new Map(), isVoiceBased: () => true });
+  guild.channels.cache.set('text', { id: 'text', isVoiceBased: () => false });
+  let session; let begun = []; let works = true; let during = () => {}; let auto;
+  const end = async () => { const v = session.voice.id; session = undefined; auto.quiet.add(v); await auto.check(guild); };
+  const make = () => new Auto({ store, session: () => session, canStart: () => true, begin: async (voice) => { begun.push(voice.id); if (works) session = { voice, auto: true, stop: end }; during(); return works; } });
+  auto = make();
+  const move = async (id, to, bot = false) => { for (const c of guild.channels.cache.values()) c.members?.delete(id); if (to) guild.channels.cache.get(to).members.set(id, { id, user: { bot } }); await auto.check(guild); };
+  await move('jason', 'a'); assert.deepEqual(begun, []); // off for everyone at first
+  store.setAuto('g', 'jason', 'text'); store.setAuto('g', 'shandy', 'text'); store.setAuto('g', 'robot', 'text'); assert.ok(new Store(dir).auto.g.jason);
+  await auto.check(guild); assert.deepEqual(begun, ['a']); // turned on while already in a call
+  await move('mike', 'a'); await move('shandy', 'a'); await move('jason', null); assert.equal(session.voice.id, 'a'); // shandy keeps it
+  await move('shandy', null); assert.equal(session, undefined); // mike alone doesn't
+  await move('shandy', 'a'); assert.equal(session.voice.id, 'a'); assert.equal(begun.length, 2);
+  await move('jason', 'b'); assert.equal(session.voice.id, 'a'); await move('shandy', null); assert.equal(session.voice.id, 'b'); // free, so goes to jason
+  await end(); assert.equal(session, undefined); await move('shandy', 'b'); assert.equal(session, undefined); // stopped by hand: stays out
+  await move('jason', null); await move('shandy', null); await move('jason', 'b'); assert.equal(session.voice.id, 'b'); // a fresh call
+  await move('jason', 'afk'); assert.equal(session, undefined); await move('robot', 'a', true); assert.equal(session, undefined);
+  works = false; begun = []; await move('jason', 'a'); await move('mike', null); await move('mike', 'a'); assert.deepEqual(begun, ['a']); // one try
+  works = true; await move('jason', null); during = () => guild.channels.cache.get('a').members.delete('jason'); await move('jason', 'a'); assert.equal(session, undefined); // left while it connected
+  during = () => {}; await move('jason', 'a'); session.auto = false; await move('jason', null); assert.ok(session); // started by hand: not ours to stop
+  session = undefined; store.setAuto('g', 'jason', null); begun = []; await move('jason', 'b'); assert.deepEqual(begun, []); assert.equal(new Store(dir).auto.g.jason, undefined);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {
