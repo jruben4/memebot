@@ -152,7 +152,7 @@ class WhisperModel:
 
 test('notices say where text goes, old speech expires, results add up', () => {
   const now = Date.now();
-  assert.match(notice({ voiceId: '1' }), /OpenAI.*watched live/); assert.match(arrival({ voiceId: '1', userId: '2' }), /OpenAI/);
+  assert.match(notice({ voiceId: '1', style: 'Draw new pictures', picky: 6, pace: { gapMs: 180000, checkMs: 90000 } }), /OpenAI.*watched live/); assert.match(arrival({ voiceId: '1', userId: '2' }), /OpenAI/);
   assert.equal(recent([{ at: now - 121000 }, { at: now }], now).length, 1);
   const rows = Object.fromEntries(results({ audio: { packets: 200, lostEarly: 2, lostLater: 3, unknownSpeaker: 0 }, people: [{ name: 'A', clips: 1 }, { name: 'B', clips: 2 }], delay: { average: 2000, worst: 3000 }, dropped: 0, errors: 0, posted: 1 }));
   assert.deepEqual(rows, { 'Memes posted': '1', A: '1 clip understood', B: '2 clips understood', 'Delay after someone stops talking': '2.0s average, 3.0s worst', 'Audio lost in the first 10 seconds': '2 of 200 packets (1.0%)', 'Audio lost after that': '3 of 200 packets (1.5%)' });
@@ -231,4 +231,10 @@ test('connection: stays open between commands, so only the first one is slow', a
   await ping(); stop(); assert.equal(opened, 2);
   server.closeAllConnections(); server.close();
   assert.match(lateBy(1000, 4400), /took 3\.4s/);
+});
+
+test('notice: ends with the current settings', () => {
+  const text = notice({ voiceId: '1'.repeat(19), channelId: '77', style: 'Draw new pictures', picky: 6, pace: { gapMs: 300000, checkMs: 90000 } });
+  assert.match(text, /\*\*Style:\*\* Draw new pictures\n\*\*Frequency:\*\* at most one meme every 5 minutes, looking for one every 90 seconds\n\*\*Picky:\*\* memes need 6\/10\n\*\*Memes go to:\*\* <#77>$/);
+  assert.ok(text.length < 1300); // room for mentions
 });

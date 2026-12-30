@@ -142,10 +142,14 @@ async function begin({ voice, fallback, ...options }) {
   }
 }
 
+const settings = (guildId) => ({
+  style: STYLES[store.style[guildId] ?? DEFAULT_STYLE], picky: store.picky[guildId] ?? DEFAULT_PICKY, pace: store.pace(guildId, pace),
+});
+
 async function listen({ voice, channel, intro = '', rejoins = [], auto = false, mention = [] }) {
   const guildId = voice.guild.id;
   // Tell everyone before listening, never after.
-  const message = await channel.send({ content: intro + notice({ voiceId: voice.id }), allowedMentions: { users: mention } });
+  const message = await channel.send({ content: intro + notice({ voiceId: voice.id, channelId: channel.id, ...settings(guildId) }), allowedMentions: { users: mention } });
   const session = new Session({ voice, message, deps, auto });
   sessions.set(guildId, session);
   try {
@@ -317,8 +321,7 @@ async function status({ guildId, user }) {
   const memes = session?.record.memes ?? [];
   const sum = (key) => memes.reduce((n, m) => n + m[key], 0);
   return statusText({
-    style: STYLES[store.style[guildId] ?? DEFAULT_STYLE], picky: store.picky[guildId] ?? DEFAULT_PICKY,
-    pace: store.pace(guildId, pace), auto: store.auto[guildId]?.[user.id], channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
+    ...settings(guildId), auto: store.auto[guildId]?.[user.id], channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
     speech: transcriber.ready ? `ready on the ${transcriber.device}` : 'still loading',
     call: session && {
       auto: session.auto,
