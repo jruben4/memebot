@@ -15,6 +15,7 @@ export class Store {
     this.channels = this.read('channels.json', {});
     this.posted = new Set(this.read('posted.json', []));
     this.picky = this.read('picky.json', {}); // guildId -> lowest funny score worth posting
+    this.warned = this.read('warned.json', []); // ChatGPT limits people have been told are past half
     this.auto = this.read('auto.json', {}); // guildId -> { userId: the channel they turned it on in }
     this.minutes = this.read('minutes.json', {}); // guildId -> shortest time between memes
     this.style = this.read('style.json', {}); // guildId -> how it comes up with memes
@@ -50,6 +51,11 @@ export class Store {
   setPicky(guildId, score) {
     this.picky[guildId] = score;
     this.write('picky.json', this.picky);
+  }
+
+  setWarned(limits) {
+    this.warned = limits;
+    this.write('warned.json', this.warned);
   }
 
   /** channelId is null to turn it off. */

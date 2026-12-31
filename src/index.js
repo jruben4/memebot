@@ -10,6 +10,7 @@ import { canSeeGames, gameIn } from './game.js';
 import { keepOpen, lateBy, openAgent } from './connection.js';
 import { STYLES } from './diagnostics.js';
 import { History, thumb } from './history.js';
+import { carryingOn, over, Quota, stayingOut, stopping, summary, warning } from './quota.js';
 import { decide, lately } from './rejoin.js';
 import { arrival, frequency as describePace, notice, results, status as statusText } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
@@ -95,6 +96,7 @@ const deps = {
     'pictures compared': LOOK_AT,
   }; },
   isBot: (id) => client.users.cache.get(id)?.bot,
+  onLook: () => checkQuota(),
   onEnd: (session) => {
     if (sessions.get(session.guild.id) !== session) return;
     sessions.delete(session.guild.id);
@@ -136,6 +138,8 @@ async function begin({ voice, fallback, ...options }) {
     if (cantPost) return { problem: cantPost };
     if (!voice.permissionsFor(me)?.has([P.ViewChannel, P.Connect])) return { problem: `I need permission to view and connect to <#${voice.id}>.`, channel };
     if (!await codex.signedIn()) return { problem: `Codex isn't signed in to ChatGPT yet. On the server, run ${LOGIN}, then try again.`, channel };
+    const spent = over(await quota.read() ?? []);
+    if (options.auto && spent.length) return { problem: stayingOut(spent), channel };
     return { text: await listen({ voice, channel, ...options }) };
   } finally {
     starting.delete(guild.id);
@@ -148,9 +152,10 @@ const settings = (guildId) => ({
 
 async function listen({ voice, channel, intro = '', rejoins = [], auto = false, mention = [] }) {
   const guildId = voice.guild.id;
+  const allowed = over(await quota.read() ?? []); // started anyway, so these don't stop it
   // Tell everyone before listening, never after.
   const message = await channel.send({ content: intro + notice({ voiceId: voice.id, channelId: channel.id, ...settings(guildId) }), allowedMentions: { users: mention } });
-  const session = new Session({ voice, message, deps, auto });
+  const session = new Session({ voice, message, deps, auto, allowed });
   sessions.set(guildId, session);
   try {
     await session.connected();
@@ -160,8 +165,25 @@ async function listen({ voice, channel, intro = '', rejoins = [], auto = false, 
     return "I couldn't connect. Check the bot's log.";
   }
   store.setListening(guildId, { voiceId: voice.id, channelId: channel.id, seen: Date.now(), rejoins, auto });
-  return `I'm listening. Memes will go to <#${channel.id}>.`;
+  checkQuota();
+  return `I'm listening. Memes will go to <#${channel.id}>.${allowed.length ? carryingOn(allowed) : ''}`;
 }
+
+const quota = new Quota({ codex, store });
+/** Warns or stops calls that are running. Runs after each look for a meme, and every 5 minutes for use outside the bot. */
+async function checkQuota() {
+  if (!sessions.size || quitting) return;
+  const limits = await quota.read();
+  const calls = [...sessions.values()].filter((s) => !s.looking); // the others are checked when they're done
+  if (!limits?.length || !calls.length) return;
+  const fresh = quota.toWarn(limits);
+  for (const session of calls) {
+    const { stop: full, warn } = Quota.plan(limits, fresh, session.allowed);
+    if (full || warn) session.message.channel.send(full ? stopping(full) : warning(warn)).catch(logError('Could not post about the ChatGPT allowance'));
+    if (full) session.stop('I stopped to save the ChatGPT allowance.');
+  }
+}
+setInterval(checkQuota, 5 * 60000).unref();
 
 const auto = new Auto({
   store, session: (guildId) => sessions.get(guildId), canStart: (guildId) => !starting.has(guildId) && !quitting,
@@ -316,12 +338,14 @@ async function style({ guildId, memberPermissions, options }) {
     ? ' Each drawing uses several times the ChatGPT allowance of a found meme and can take a few minutes.' : ''}`;
 }
 
-async function status({ guildId, user }) {
+async function status({ guildId, user, memberPermissions }) {
+  const signedIn = await codex.signedIn();
   const session = sessions.get(guildId);
   const memes = session?.record.memes ?? [];
   const sum = (key) => memes.reduce((n, m) => n + m[key], 0);
   return statusText({
-    ...settings(guildId), auto: store.auto[guildId]?.[user.id], channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn: await codex.signedIn(),
+    ...settings(guildId), auto: store.auto[guildId]?.[user.id], channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn,
+    allowance: signedIn && memberPermissions.has(P.ManageGuild) ? summary(await quota.read()) : '', // it's the owner's account
     speech: transcriber.ready ? `ready on the ${transcriber.device}` : 'still loading',
     call: session && {
       auto: session.auto,

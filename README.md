@@ -238,6 +238,19 @@ saved, so it's still on after they leave the server and come back.
 - A session started with `/memes start` runs until everyone leaves, as usual.
 - It can be in one voice channel at a time, and it never follows anyone into the AFK channel.
 
+## ChatGPT allowance
+
+The bot checks how much of the account's 5-hour and weekly limits is used. This covers everything
+on the account, not just the bot, and checking uses none of it.
+
+- At **50%** of either limit, it posts one warning in the call's meme channel. It won't repeat it until
+  that limit resets.
+- At **80%**, it says so and leaves the call. `/memes start` starts it again, and that call then ignores
+  the limit that was already over 80%. Automeme stays out until the limit resets.
+- `/memes status` shows both limits to people with Manage Server.
+
+If Codex can't read the limits, the bot carries on without this.
+
 ## Meme styles
 
 `/memes style` sets one of these for the whole server:

@@ -16,6 +16,7 @@ import { download, imageType, isPublic, searchImages, shortlist } from '../src/i
 import { decide, lately } from '../src/rejoin.js';
 import { Session } from '../src/session.js';
 import { Auto } from '../src/auto.js';
+import { over, Quota, readLimits, same, stopping, summary, warning } from '../src/quota.js';
 import { Store } from '../src/store.js';
 import { tryout } from '../src/tryout.js';
 import { TEMPLATES, templatePicture } from '../src/templates.js';
@@ -341,6 +342,35 @@ test('automeme: joins for people who turned it on, and leaves after the last of 
   works = true; await move('jason', null); during = () => guild.channels.cache.get('a').members.delete('jason'); await move('jason', 'a'); assert.equal(session, undefined); // left while it connected
   during = () => {}; await move('jason', 'a'); session.auto = false; await move('jason', null); assert.ok(session); // started by hand: not ours to stop
   session = undefined; store.setAuto('g', 'jason', null); begun = []; await move('jason', 'b'); assert.deepEqual(begun, []); assert.equal(new Store(dir).auto.g.jason, undefined);
+});
+
+test('allowance: warns once at half, stops at 80, and lets someone start anyway', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'quota-')); const store = new Store(dir);
+  const answer = (five, week, r5 = 100000, rw = 900000) => ({ rateLimits: { primary: { usedPercent: five, windowDurationMins: 300, resetsAt: r5 }, secondary: { usedPercent: week, windowDurationMins: 10080, resetsAt: rw } } });
+  let now = 1e9; let reply = answer(49, 10); const codex = { busy: false, limits: async () => { if (reply instanceof Error) throw reply; return reply; } }; let quota = new Quota({ codex, store });
+  const step = async (r, allowed) => { reply = r; now += 60000; const limits = await quota.read(now); return Quota.plan(limits, quota.toWarn(limits), allowed); };
+  assert.deepEqual(await step(answer(49, 10)), {}); const { warn } = await step(answer(50, 10)); assert.match(warning(warn), /5-hour ChatGPT limit is 50% used\. It resets <t:100000:R>\. I'll stop by myself at 80%/);
+  quota = new Quota({ codex, store: new Store(dir) }); // still told after a restart
+  assert.deepEqual(await step(answer(60, 10, 100005)), {}); assert.equal((await step(answer(60, 55))).warn[0].minutes, 10080); assert.deepEqual(await step(answer(79, 56)), {});
+  const { stop } = await step(answer(80, 56)); assert.match(stopping(stop), /80% used[^]*\/memes start/);
+  const allowed = over(readLimits(answer(80, 56))); assert.deepEqual(await step(answer(95, 60), allowed), {}); // started anyway
+  assert.equal((await step(answer(95, 81), allowed)).stop[0].minutes, 10080); // the other limit still counts
+  assert.equal((await step(answer(51, 60, 118000), allowed)).warn.length, 1); assert.equal((await step(answer(85, 60, 118000), allowed)).stop.length, 1); // after a reset, both apply again
+  assert.ok(!same({ minutes: 300, resetsAt: 100000 }, { minutes: 300, resetsAt: 118000 }));
+  assert.equal(summary(readLimits(answer(23, 61))), '23% of the 5-hour limit, resets <t:100000:R> · 61% of the weekly limit, resets <t:900000:R>');
+  assert.deepEqual(readLimits({ rateLimits: { primary: null, secondary: null } }), []); assert.equal(summary([]), 'not available right now');
+  codex.busy = true; reply = answer(99, 99); assert.equal((await quota.read(now + 1e6))[0].used, 85); codex.busy = false; // waits its turn
+  const original = console.error; let said = 0; console.error = () => { said++; };
+  try { reply = new Error('no'); assert.equal(await quota.read(now + 2e6), null); assert.equal(await quota.read(now + 3e6), null); assert.equal(said, 1); } finally { console.error = original; }
+});
+
+test('codex limits: reads them, and gives up cleanly', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'lim-')); const bin = join(home, 'fake'); const codex = new Codex({ home, bin });
+  const fake = (body) => { writeFileSync(bin, `#!/bin/sh\nread a; echo '{"id":1,"result":{}}'; read b; read c\n${body}\n`); chmodSync(bin, 0o755); };
+  fake(`echo '{"method":"noise"}'; echo 'junk'; echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":5}}}}'; sleep 5`);
+  const reading = codex.limits(); assert.equal(codex.busy, true); assert.deepEqual(readLimits(await reading), [{ used: 5, minutes: 0, resetsAt: 0 }]); assert.equal(codex.busy, false);
+  fake(`echo '{"id":2,"error":{"message":"not signed in"}}'`); await assert.rejects(codex.limits(), /not signed in/);
+  fake('exit 1'); await assert.rejects(codex.limits(), /no answer/);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {

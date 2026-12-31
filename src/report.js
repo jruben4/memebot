@@ -31,7 +31,7 @@ const at = (ms) => `<t:${Math.floor(ms / 1000)}:R>`; // Discord shows it as "5 m
 export const frequency = ({ gapMs, checkMs }) => `at most one meme every ${gapMs === 60000 ? 'minute' : `${gapMs / 60000} minutes`}, looking for one every ${checkMs / 1000} seconds`;
 
 /** The reply to /memes status. call is null when it isn't in one. */
-export function status({ style, picky, pace, auto, channelId, version, speech, signedIn, call }) {
+export function status({ style, picky, pace, auto, channelId, version, speech, signedIn, allowance, call }) {
   const lines = [
     `**Style:** ${style}`,
     `**Picky:** memes need ${picky}/10`,
@@ -39,6 +39,7 @@ export function status({ style, picky, pace, auto, channelId, version, speech, s
     `**Automeme:** ${auto ? 'on' : 'off'} for you`,
     `**Memes go to:** ${channelId ? `<#${channelId}>` : 'the channel where `/memes start` is used'}`,
     `**ChatGPT:** ${signedIn ? 'signed in' : 'not signed in'}`,
+    ...(allowance ? [`**ChatGPT allowance used:** ${allowance}`] : []),
     `**Speech-to-text:** ${speech}`,
   ];
   if (!call) lines.push('**Voice:** not in a call. Use `/memes start` to begin.');

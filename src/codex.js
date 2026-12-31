@@ -91,9 +91,48 @@ export class Codex {
   }
 
   next(work) {
-    const answer = this.turn.then(work);
+    this.waiting = (this.waiting ?? 0) + 1;
+    const answer = this.turn.then(work).finally(() => { this.waiting--; });
     this.turn = answer.catch(() => {});
     return answer;
+  }
+
+  get busy() {
+    return this.waiting > 0;
+  }
+
+  /** How much of the ChatGPT allowance is used, as Codex reports it. Uses none of it. */
+  limits() {
+    return this.next(() => this.limitsNow());
+  }
+
+  limitsNow() {
+    return new Promise((done, fail) => {
+      const child = spawn(this.bin, ['app-server'], {
+        cwd: this.home, signal: AbortSignal.timeout(20000),
+        env: { PATH: process.env.PATH, HOME: this.home, CODEX_HOME: this.home }, stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+      const finish = (end, value) => { end(value); child.kill(); };
+      let rest = '';
+      child.stdin.on('error', () => {});
+      child.on('error', fail);
+      child.on('close', () => fail(new Error('Codex gave no answer')));
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        const lines = (rest + d).split('\n');
+        rest = lines.pop();
+        for (const line of lines.filter(Boolean)) {
+          let message;
+          try { message = JSON.parse(line); } catch { continue; }
+          if (message.error) finish(fail, new Error(message.error.message));
+          else if (message.id === 1) {
+            send({ method: 'initialized' });
+            send({ id: 2, method: 'account/rateLimits/read' });
+          } else if (message.id === 2) finish(done, message.result);
+        }
+      });
+      send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'memebot', version: '1' } } });
+    });
   }
 
   /** The answer's text, or undefined. Throws if the request failed. */

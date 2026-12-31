@@ -18,8 +18,8 @@ const RETRY_MS = 10 * 60 * 1000;
 
 export class Session {
   /** deps: { transcriber, codex, store, history, setup, isBot, pace: { checkMs, gapMs, minWords }, onEnd } */
-  constructor({ voice, message, deps, auto = false }) {
-    Object.assign(this, { voice, guild: voice.guild, message, deps, auto });
+  constructor({ voice, message, deps, auto = false, allowed = [] }) {
+    Object.assign(this, { voice, guild: voice.guild, message, deps, auto, allowed });
     this.lines = [];
     this.notes = []; // what the bot is doing, for the live page
     this.people = new Map(); // userId -> { name, clips }
@@ -149,6 +149,7 @@ export class Session {
     } finally {
       this.looking = null;
       this.addCheck(trace, signal.aborted);
+      this.deps.onLook?.();
     }
   }
 
