@@ -8,7 +8,7 @@ import { gameIn } from './game.js';
 import { Listener, RATE } from './listener.js';
 import { spokenCommand } from './spoken.js';
 import { aboutMeme, spokenVote } from './votes.js';
-import { credit, recent, results } from './report.js';
+import { credit, recent, results, spokenLine } from './report.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE } from './store.js';
 
 export const REMOVE_ID = 'memes:remove';
@@ -102,7 +102,16 @@ export class Session {
     const meme = direction && aboutMeme(this.record.memes, at);
     if (!meme || !this.deps.votes.say(this.guild.id, meme.id, userId, direction)) return;
     this.note(`Heard "${direction > 0 ? 'good' : 'bad'} bot": counted as ${direction > 0 ? '👍' : '👎'} for the last meme.`);
-    this.posts.get(meme.id)?.react(direction > 0 ? '🥰' : '😢').catch(() => {}); // the vote counts either way
+    this.showSpoken(meme.id);
+    this.posts.get(meme.id)?.post.react(direction > 0 ? '🥰' : '😢').catch(() => {}); // the vote counts either way
+  }
+
+  /** Updates the count under a meme. One edit at a time, so an older count can't land last. */
+  showSpoken(id) {
+    const shown = this.posts.get(id);
+    if (!shown) return;
+    shown.edited = shown.edited.then(() => shown.post.edit({ content: shown.line + spokenLine(this.deps.votes.spoken(id)) }))
+      .catch((e) => { if (e.code !== 10008) console.error(`Could not show the spoken votes: ${e.message}`); }); // 10008: it was removed
   }
 
   /** What was said lately, without commands to the bot. */
@@ -144,7 +153,7 @@ export class Session {
         files: [new AttachmentBuilder(meme.data, { name: `meme.${meme.ext}` })],
         components: [removeButton()],
       });
-      this.posts.set(post.id, post);
+      this.posts.set(post.id, { post, line: credit(meme), edited: Promise.resolve() });
       this.offerVotes(post);
       if (meme.image) store.addPosted(meme.image);
       this.posted++;

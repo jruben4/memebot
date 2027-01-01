@@ -223,7 +223,7 @@ ChatGPT allowance.
 
 React 👍 or 👎 to teach the bot your group's taste. Saying **"good bot"** or **"bad bot"** in the
 call does the same for the last meme, if it's less than 5 minutes old. The bot reacts with 🥰 or 😢
-to show it heard. Each person gets one vote per meme, and a reaction beats a spoken vote. Anyone can press **Remove**
+to show it heard, and a line under the meme counts them. Each person gets one vote per meme, and a reaction beats a spoken vote. Anyone can press **Remove**
 on a meme, which also counts as a 👎.
 
 If the bot crashes during a call, it comes back when it restarts, as long as someone

@@ -58,6 +58,9 @@ export function status({ style, picky, pace, auto, channelId, version, speech, s
   return [...lines, '', `-# memebot ${version}`].join('\n').slice(0, 1950);
 }
 
+export const spokenLine = ({ good, bad }) => (good || bad
+  ? ` · 🎙️ ${[good && `${good} good bot`, bad && `${bad} bad bot`].filter(Boolean).join(', ')}` : '');
+
 /** Session numbers for the live page, as [label, value] rows. */
 export function results({ posted, people, delay, audio, dropped, errors }) {
   const share = (n) => `${n} of ${audio.packets} packets (${audio.packets ? (100 * n / audio.packets).toFixed(1) : '0.0'}%)`;

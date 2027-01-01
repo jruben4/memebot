@@ -36,6 +36,12 @@ export class Votes {
     return this.people.get(key);
   }
 
+  /** How many people said each, for the line under the meme. */
+  spoken(id) {
+    const said = [...this.people].filter(([key]) => key.startsWith(`${id} `)).map(([, p]) => p.spoken);
+    return { good: said.filter((v) => v > 0).length, bad: said.filter((v) => v < 0).length };
+  }
+
   /** Resolves to true if it changed anything. Saying the opposite later changes the vote. */
   say(guildId, id, userId, direction) {
     const person = this.person(id, userId);
@@ -46,15 +52,18 @@ export class Votes {
     return true;
   }
 
+  /** Returns true if it replaced a spoken vote. */
   react(guildId, id, userId, emoji, change) {
     const direction = thumb(emoji);
-    if (!direction) return;
+    if (!direction) return false;
     const person = this.person(id, userId);
+    const had = person.spoken;
     if (change > 0) {
       this.history.vote(guildId, id, person.spoken, -1);
       person.spoken = 0;
       person.reacted.add(emoji);
     } else person.reacted.delete(emoji);
     this.history.vote(guildId, id, direction, change);
+    return had !== person.spoken;
   }
 }

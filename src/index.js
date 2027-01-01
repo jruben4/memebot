@@ -414,7 +414,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 const onVote = (change) => (reaction, user) => {
   const { guildId, id } = reaction.message;
   if (!guildId || user.id === client.user.id || user.bot) return;
-  deps.votes.react(guildId, id, user.id, reaction.emoji.name, change);
+  if (deps.votes.react(guildId, id, user.id, reaction.emoji.name, change)) sessions.get(guildId)?.showSpoken(id);
 };
 client.on(Events.MessageReactionAdd, onVote(1));
 client.on(Events.MessageReactionRemove, onVote(-1));

@@ -383,7 +383,7 @@ test('spoken votes: only when said to the bot', () => {
   assert.equal(aboutMeme(memes, 59000).id, 'a'); assert.equal(aboutMeme(memes, 95000).id, 'b'); assert.equal(aboutMeme(memes, 500), undefined); assert.equal(aboutMeme(memes, 60000 + 300000), undefined);
 });
 
-test('spoken votes: one per person, and they mix with reactions', () => {
+test('spoken votes: one per person, and they mix with reactions', async () => {
   const store = new Store(mkdtempSync(join(tmpdir(), 'say-'))); const history = new History(store); const votes = new Votes(history);
   const record = { guildId: 'g', server: 'S', voice: 'V', startedAt: Date.now(), memes: [], checks: [] };
   history.addMeme(record, { id: 'm', about: 'x', why: 'y', ext: 'png', data: PNG, title: 't', score: 7 }); const count = () => [record.memes[0].up, record.memes[0].down].join();
@@ -391,10 +391,13 @@ test('spoken votes: one per person, and they mix with reactions', () => {
   votes.say('g', 'm', 'mike', 1); assert.equal(count(), '2,0'); votes.say('g', 'm', 'jason', -1); assert.equal(count(), '1,1');
   votes.react('g', 'm', 'jason', '👎', 1); assert.equal(count(), '1,1'); assert.equal(votes.say('g', 'm', 'jason', 1), false); votes.react('g', 'm', 'jason', '👎', -1); assert.equal(count(), '1,0');
   votes.react('g', 'm', 'shandy', '👍🏽', 1); votes.react('g', 'm', 'shandy', '🥰', 1); assert.equal(count(), '2,0'); votes.react('g', 'm', 'shandy', '👍🏽', -1); assert.equal(count(), '1,0');
-  votes.say('other', 'm', 'x', 1); assert.equal(count(), '1,0');
-  const got = []; const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record, notes: [], posts: new Map([['m', { react: async (e) => got.push(e) }]]), deps: { votes } });
+  votes.say('other', 'm', 'x', 1); votes.people.delete('m x'); assert.equal(count(), '1,0');
+  const edits = []; const got = []; const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record, notes: [], posts: new Map([['m', { line: '-# from x', edited: Promise.resolve(), post: { react: async (e) => got.push(e), edit: async (m) => { await new Promise((r) => setTimeout(r, edits.length ? 0 : 20)); edits.push(m.content); } } }]]), deps: { votes } });
   const at = record.memes[0].at; s.hearVote('robyn', 'Haha, bad bot!', at + 9000); s.hearVote('robyn', 'Bad bot.', at + 9500); s.hearVote('craig', 'that bad bot shot me', at + 9000); s.hearVote('craig', 'good bot', at - 1);
-  assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.length, 1); assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);
+  assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.length, 1);
+  s.hearVote('craig', 'Good bot!', at + 9000); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 2 good bot, 1 bad bot'); // mike from before, and craig
+  assert.equal(votes.react('g', 'm', 'craig', '👍', 1), true); s.showSpoken('m'); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 1 good bot, 1 bad bot'); assert.equal(votes.react('g', 'm', 'craig', '👍', -1), false);
+  assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);
 });
 
 test('spoken commands: only when said to the bot', () => {
