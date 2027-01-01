@@ -366,6 +366,10 @@ async function describe(guildId, { auto: autoOn, showAllowance = false } = {}) {
 
 // The same commands said out loud. There's no private reply to speech, so these post in the meme channel.
 const spoken = {
+  async stop(session) {
+    await session.stop('Someone said "Memebot, stop", so I stopped.');
+    await session.message.channel.send("🛑 Heard you. I've stopped listening. Use `/memes start` to bring me back.");
+  },
   async status(session) {
     if (Date.now() - (session.toldStatus ?? 0) < 15000) return; // two people asking, or one repeating it
     session.toldStatus = Date.now();

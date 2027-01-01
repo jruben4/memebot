@@ -11,7 +11,7 @@ export function notice({ voiceId, channelId, style, picky, pace }) {
     + 'Audio is never saved, and the text is erased after 2 minutes. Until then it goes to OpenAI, with the name of the game Discord shows you playing, to pick a meme and can be watched live on our home network. '
     + 'When I look for existing memes, short search phrases go to image search engines.\n'
     + 'Our server keeps the memes, a sentence on why each was picked, votes, search phrases, and how much each person was heard.\n'
-    + 'React 👍 or 👎 to a meme, or say "good bot" or "bad bot", to teach me what you find funny. Say "Memebot, now" for a meme or "Memebot, status" to see how it\'s going. Use `/memes ignoreme` to opt out or `/memes stop` to end it.\n'
+    + 'React 👍 or 👎 to a meme, or say "good bot" or "bad bot", to teach me what you find funny. Say "Memebot, now" for a meme, "Memebot, status" to see how it\'s going, or "Memebot, stop" to end it. Use `/memes ignoreme` to opt out or `/memes stop` to end it.\n'
     + `**Style:** ${style}\n**Frequency:** ${frequency(pace)}\n**Picky:** memes need ${picky}/10\n**Memes go to:** <#${channelId}>`;
 }
 

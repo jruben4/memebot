@@ -16,7 +16,7 @@ const removeButton = () => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(REMOVE_ID).setLabel('Remove').setStyle(ButtonStyle.Secondary),
 );
 const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
-const LATE_MS = 60000; // a spoken command this old would only confuse people
+const LATE_MS = 60000; // a spoken command this old would only confuse people, except stop
 const RETRY_MS = 10 * 60 * 1000;
 
 export class Session {
@@ -93,7 +93,7 @@ export class Session {
     this.people.set(userId, { name, clips: (this.people.get(userId)?.clips ?? 0) + 1 });
     this.delays.push(Date.now() - endedAt);
     this.hearVote(userId, result.text, endedAt);
-    if (command && Date.now() - endedAt < LATE_MS) this.deps.onCommand?.(this, command);
+    if (command === 'stop' || (command && Date.now() - endedAt < LATE_MS)) this.deps.onCommand?.(this, command);
   }
 
   /** "Good bot" and "bad bot" count as 👍 and 👎 for the last meme. The bot reacts to show it heard. */

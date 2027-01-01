@@ -400,7 +400,8 @@ test('spoken votes: one per person, and they mix with reactions', () => {
 test('spoken commands: only when said to the bot', () => {
   for (const t of ['Memebot, status.', 'Meme bot: status', 'memebot status', 'Hey, meme bot. Status.', 'Nice shot. Mean bot status report.', 'Meme-bot, status, please.', 'Okay memebot... status?']) assert.equal(spokenCommand(t), 'status', t);
   for (const t of ['Memebot, now.', 'Meme bot. Now!', 'Memebot now', 'Meme bot, meme now.', 'memes bot now please', 'Oh my god. Meme bot, now.']) assert.equal(spokenCommand(t), 'now', t);
-  for (const t of ['Is the meme bot working now?', 'The memebot status is broken', 'now', 'status', 'Bot now', 'Memebot now has a status command', 'I have to go now.', 'That meme bot. Now push left.', 'good bot', 'memebot stop', '']) assert.equal(spokenCommand(t), '', t);
+  for (const t of ['Is the meme bot working now?', 'The memebot status is broken', 'now', 'status', 'Bot now', 'Memebot now has a status command', 'I have to go now.', 'That meme bot. Now push left.', 'good bot', 'Make the memebot stop', 'Memebot stopped working', 'Stop.', 'That meme bot. Stop shooting.', '']) assert.equal(spokenCommand(t), '', t);
+  for (const t of ['Memebot, stop.', 'Meme bot. Stop!', 'Hey meme bot, stop listening please', 'Mean bot stop now']) assert.equal(spokenCommand(t), 'stop', t);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {
