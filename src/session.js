@@ -101,7 +101,7 @@ export class Session {
     if (spokenVote(result.unsure ?? '') || spokenCommand(result.unsure ?? '')) this.hearUnsure(userId, result.unsure, endedAt);
   }
 
-  /** "Good bot" and "bad bot" count as 👍 and 👎 for the last meme. The bot reacts to show it heard. */
+  /** "Good bot" and "bad bot" count as 👍 and 👎 for the last meme. The line under the meme shows it heard. */
   hearVote(userId, text, at) {
     const direction = spokenVote(text);
     if (!direction) return;
@@ -117,7 +117,6 @@ export class Session {
     }
     this.note(`${heard}: counted as ${direction > 0 ? '👍' : '👎'} for the last meme.`);
     this.showSpoken(meme.id);
-    this.posts.get(meme.id)?.post.react(direction > 0 ? '🥰' : '😢').catch(() => {}); // the vote counts either way
   }
 
   /** Speech too unclear for the transcript can still be a vote or command: noise doesn't turn into those words. */

@@ -274,6 +274,7 @@ test('captions: drawn on the picture, and templates are downloaded once', async 
   const [plain, short, long] = await Promise.all([draw(['', '']), draw(['oh no', '']), draw(['word '.repeat(60), `${'x'.repeat(120)}`])]);
   for (const d of [plain, short, long]) assert.equal(imageType(d), 'jpg');
   assert.notDeepEqual(plain, short);
+  const same = await Promise.all([draw(['Enemies hear', 'you']), draw(['ENEMIES HEAR', 'You']), draw(['eNeMiEs HeAr', 'you'])]); assert.deepEqual(same[0], same[1]); assert.notDeepEqual(same[0], same[2]); // one style per meme, except mocking
   await assert.rejects(drawCaptions({ picture: Buffer.from('not a picture'), boxes: [], texts: [], python }), /captions/);
 });
 
@@ -395,7 +396,7 @@ test('spoken votes: one per person, and they mix with reactions', async () => {
   votes.say('other', 'm', 'x', 1); votes.people.delete('m x'); assert.equal(count(), '1,0');
   const edits = []; const got = []; const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record, notes: [], posts: new Map([['m', { line: '-# from x', edited: Promise.resolve(), post: { react: async (e) => got.push(e), edit: async (m) => { await new Promise((r) => setTimeout(r, edits.length ? 0 : 20)); edits.push(m.content); } } }]]), deps: { votes } });
   const at = record.memes[0].at; s.hearVote('robyn', 'Haha, bad bot!', at + 9000); s.hearVote('robyn', 'Bad bot.', at + 9500); s.hearVote('craig', 'that bad bot shot me', at + 9000); s.hearVote('craig', 'good bot', at - 1);
-  assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.filter((n) => n.text.includes('counted as')).length, 1);
+  assert.equal(count(), '1,1'); assert.deepEqual(got, []); assert.equal(s.notes.filter((n) => n.text.includes('counted as')).length, 1);
   s.hearVote('craig', 'Good bot!', at + 9000); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 2 good bot, 1 bad bot'); // mike from before, and craig
   assert.equal(votes.react('g', 'm', 'craig', '👍', 1), true); s.showSpoken('m'); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 1 good bot, 1 bad bot'); assert.equal(votes.react('g', 'm', 'craig', '👍', -1), false);
   assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);

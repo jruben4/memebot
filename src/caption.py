@@ -6,6 +6,7 @@ then the picture. Writes a JPEG on stdout.
 import io
 import json
 import os
+import re
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
@@ -42,7 +43,8 @@ def draw(picture, box, text):
     left, top, width, height, color, angle = [*box, 0][:6]
     w, h = width * picture.width, height * picture.height
     outlined = color == "white"
-    text = text.upper() if outlined and text == text.lower() else text
+    if outlined and len(re.findall("[a-z][A-Z]", text)) < 2:  # leave mOcKiNg text alone
+        text = text.upper()
     font, lines, step, stroke = fit(text, w, h, outlined)
     layer = Image.new("RGBA", (round(w) + 40, round(h) + 40))
     pen = ImageDraw.Draw(layer)

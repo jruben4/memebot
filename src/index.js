@@ -383,7 +383,7 @@ const spoken = {
   async status(session) {
     if (Date.now() - (session.toldStatus ?? 0) < 15000) return; // two people asking, or one repeating it
     session.toldStatus = Date.now();
-    await session.message.channel.send(await describe(session.guild.id));
+    await session.message.channel.send(await describe(session.guild.id, { showAllowance: true }));
   },
   async now(session) {
     if (session.looking || session.asked) return;

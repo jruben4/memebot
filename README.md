@@ -220,12 +220,11 @@ in the `data` folder, so keep flash and appdata backups private.
 The bot's status in the member list shows whether it's listening: 🎧 with the channel's name, or 💤.
 
 **Say it instead:** in a call, **"Memebot, status"**, **"Memebot, now"** and **"Memebot, stop"** do the same as the slash
-commands. Any answer goes in the meme channel, where everyone can see it, and leaves out the
-ChatGPT allowance.
+commands. Any answer goes in the meme channel, where everyone can see it.
 
 React 👍 or 👎 to teach the bot your group's taste. Saying **"good bot"** or **"bad bot"** in the
-call does the same for the last meme, if it's less than 15 minutes old. The bot reacts with 🥰 or 😢
-to show it heard, and a line under the meme counts them. Each person gets one vote per meme, and a reaction beats a spoken vote. Anyone can press **Remove**
+call does the same for the last meme, if it's less than 15 minutes old. A line under the
+meme counts them, so you can see it heard. Each person gets one vote per meme, and a reaction beats a spoken vote. Anyone can press **Remove**
 on a meme, which also counts as a 👎.
 
 If the bot crashes during a call, it comes back when it restarts, as long as someone
@@ -255,7 +254,8 @@ on the account, not just the bot, and checking uses none of it.
   that limit resets.
 - At **80%**, it says so and leaves the call. `/memes start` starts it again, and that call then ignores
   the limit that was already over 80%. Automeme stays out until the limit resets.
-- `/memes status` shows both limits to people with Manage Server.
+- `/memes status` shows both limits to people with Manage Server. Saying "Memebot, status" shows
+  them to everyone in the meme channel.
 
 If Codex can't read the limits, the bot carries on without this.
 
