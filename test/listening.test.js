@@ -240,8 +240,13 @@ test('notice: ends with the current settings', () => {
   assert.ok(text.length < 1400, `${text.length}`); // Discord's limit is 2000, and mentions need room
 });
 
-test('activity: says whether it is listening, and names the channel only when there is one server', () => {
-  assert.deepEqual(activity([], 1), { status: 'idle', text: '💤 Not listening' });
-  assert.deepEqual(activity(['PUBG'], 1), { status: 'online', text: '🎧 Listening in PUBG' });
-  assert.equal(activity(['PUBG'], 2).text, '🎧 Listening in 1 server'); assert.ok(activity(['x'.repeat(200)], 1).text.length <= 128);
+test('activity: says what it is doing, in steps, and keeps details to one server', () => {
+  const text = (doing, servers = 1) => activity(doing ? [doing] : [], servers, 1000).text; const next = (s) => text({ until: 1000 + s * 1000 });
+  assert.deepEqual(activity([], 1), { status: 'idle', text: '💤 Not listening' }); assert.equal(activity([{ until: 1 }], 1).status, 'online');
+  assert.deepEqual([-5, 3, 15, 16, 45, 61, 91, 121, 600].map((s) => next(s).split(' in ')[1]), ['15s', '15s', '15s', '30s', '60s', '90s', '2 min', '3 min', '10 min']);
+  assert.equal(text('Waiting for more talk: 3 of 25 words.'), '🎧 Listening · need more talk');
+  assert.deepEqual(['idea', 'search', 'download', 'pick'].map((stage) => text({ stage, style: 'find' })), ['🤔 Thinking of a joke', '🔎 Searching for memes', '🔎 Searching for memes', '👀 Picking the funniest']);
+  assert.deepEqual([text({ stage: 'draw', style: 'caption' }), text({ stage: 'download', style: 'caption' }), text({ stage: 'draw', style: 'draw' })], ['✍️ Captioning a meme', '✍️ Captioning a meme', '🎨 Drawing a meme']);
+  assert.equal(text({ stage: 'draw', style: 'draw' }, 2), '🎧 Listening in 1 server');
+  for (let s = 0, last, changes = 0; s <= 180; s++) { const t = next(180 - s); if (t !== last) changes++; last = t; if (s === 180) assert.ok(changes <= 7, `${changes}`); }
 });

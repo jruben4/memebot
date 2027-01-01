@@ -164,6 +164,7 @@ export class Session {
     const { signal } = this.looking;
     const { codex, store, history } = this.deps;
     const trace = { at: Date.now(), trigger: force ? 'now' : 'auto', style: this.style(), gapMs: this.pace().gapMs };
+    this.trace = trace;
     try {
       const meme = await MAKERS[trace.style]({
         lines: this.talk(), force, seen: store.posted, taste: history.taste(this.guild.id),
@@ -272,6 +273,11 @@ export class Session {
     const until = Math.max(this.nextCheck, this.lastMeme + gapMs);
     if (now < until) return { until, reason: this.lastMeme + gapMs >= this.nextCheck ? 'gap' : 'check' };
     return `Waiting for more talk: ${Math.min(this.newWords, minWords)} of ${minWords} words.`;
+  }
+
+  /** For the bot's status: what it's working on, or when it looks next. */
+  doing() {
+    return this.looking ? { stage: this.trace?.stage ?? 'idea', style: this.style() } : this.waiting();
   }
 
   /** What the live page shows. */

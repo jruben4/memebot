@@ -110,6 +110,7 @@ Leave "about" and "why" empty if you answer 0.`;
 export function begin({ lines, force = false, minScore = 0, channel = '', game = '', taste, earlier = [], trace }) {
   trace.ms = {};
   const timed = async (step, work) => {
+    trace.stage = step;
     const began = Date.now();
     try {
       return await work();

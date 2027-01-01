@@ -25,10 +25,30 @@ export function arrival({ userId, voiceId }) {
     + 'Use `/memes ignoreme` to opt out.';
 }
 
-/** What shows under the bot's name. Every server sees the same one, so a channel is named only if there's one server. */
-export function activity(calls, servers) {
+// Discord drops status changes that come too fast, so the countdown moves in steps.
+const STEPS = [15, 30, 60, 90];
+function soon(ms) {
+  const left = Math.max(0, ms) / 1000;
+  const step = STEPS.find((n) => left <= n);
+  return step ? `${step}s` : `${Math.ceil(left / 60)} min`;
+}
+
+const WORKING = {
+  idea: '🤔 Thinking of a joke', search: '🔎 Searching for memes', download: '🔎 Searching for memes', pick: '👀 Picking the funniest',
+};
+
+/**
+ * What shows under the bot's name. Every server sees the same one, so details show only if there's one server.
+ * calls: what each session is doing(), from Session.
+ */
+export function activity(calls, servers, now = Date.now()) {
   if (!calls.length) return { status: 'idle', text: '💤 Not listening' };
-  return { status: 'online', text: servers > 1 ? `🎧 Listening in ${plural(calls.length, 'server')}` : `🎧 Listening in ${calls[0]}`.slice(0, 128) };
+  const online = (text) => ({ status: 'online', text });
+  if (servers > 1) return online(`🎧 Listening in ${plural(calls.length, 'server')}`);
+  const [{ stage, style, until }] = calls;
+  if (stage === 'draw' || (stage === 'download' && style === 'caption')) return online(style === 'draw' ? '🎨 Drawing a meme' : '✍️ Captioning a meme');
+  if (stage) return online(WORKING[stage] ?? '🔎 Searching for memes');
+  return online(until ? `🎧 Listening · next in ${soon(until - now)}` : '🎧 Listening · need more talk');
 }
 
 /** The small line under a meme. */

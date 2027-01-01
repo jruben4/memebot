@@ -174,12 +174,20 @@ async function listen({ voice, channel, intro = '', rejoins = [], auto = false, 
   return `I'm listening. Memes will go to <#${channel.id}>.${allowed.length ? carryingOn(allowed) : ''}`;
 }
 
+const ACTIVITY_MS = 5000; // Discord ignores changes that come faster than about 5 in 20 seconds
+let shown = { text: '', at: 0 };
 function showActivity() {
   if (quitting || !client.isReady()) return;
-  const { status: dot, text } = activity([...sessions.values()].map((s) => s.voice.name), client.guilds.cache.size);
+  const { status: dot, text } = activity([...sessions.values()].map((s) => s.doing()), client.guilds.cache.size);
+  if (text === shown.text || Date.now() - shown.at < ACTIVITY_MS) return; // the timer picks it up
+  shown = { text, at: Date.now() };
   client.user.setPresence({ status: dot, activities: [{ type: ActivityType.Custom, name: 'memebot', state: text }] });
 }
-client.on(Events.ShardReady, showActivity); // Discord forgets it when the connection is replaced
+client.on(Events.ShardReady, () => { // Discord forgets it when the connection is replaced
+  shown = { text: '', at: 0 };
+  showActivity();
+});
+setInterval(showActivity, 1000).unref();
 
 const quota = new Quota({ codex, store });
 /** Warns or stops calls that are running. Runs after each look for a meme, and every 5 minutes for use outside the bot. */
