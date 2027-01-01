@@ -6,6 +6,7 @@ import { MAKERS } from './create.js';
 import { STYLES } from './diagnostics.js';
 import { gameIn } from './game.js';
 import { Listener, RATE } from './listener.js';
+import { aboutMeme, spokenVote } from './votes.js';
 import { credit, recent, results } from './report.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE } from './store.js';
 
@@ -23,6 +24,7 @@ export class Session {
     this.lines = [];
     this.notes = []; // what the bot is doing, for the live page
     this.people = new Map(); // userId -> { name, clips }
+    this.posts = new Map(); // memeId -> its Discord message
     this.delays = [];
     this.dropped = 0;
     this.errors = 0;
@@ -87,6 +89,16 @@ export class Session {
     speech.words += words;
     this.people.set(userId, { name, clips: (this.people.get(userId)?.clips ?? 0) + 1 });
     this.delays.push(Date.now() - endedAt);
+    this.hearVote(userId, result.text, endedAt);
+  }
+
+  /** "Good bot" and "bad bot" count as 👍 and 👎 for the last meme. The bot reacts to show it heard. */
+  hearVote(userId, text, at) {
+    const direction = spokenVote(text);
+    const meme = direction && aboutMeme(this.record.memes, at);
+    if (!meme || !this.deps.votes.say(this.guild.id, meme.id, userId, direction)) return;
+    this.note(`Heard "${direction > 0 ? 'good' : 'bad'} bot": counted as ${direction > 0 ? '👍' : '👎'} for the last meme.`);
+    this.posts.get(meme.id)?.react(direction > 0 ? '🥰' : '😢').catch(() => {}); // the vote counts either way
   }
 
   tick(now = Date.now()) {
@@ -123,6 +135,7 @@ export class Session {
         files: [new AttachmentBuilder(meme.data, { name: `meme.${meme.ext}` })],
         components: [removeButton()],
       });
+      this.posts.set(post.id, post);
       this.offerVotes(post);
       if (meme.image) store.addPosted(meme.image);
       this.posted++;

@@ -17,6 +17,7 @@ import { decide, lately } from '../src/rejoin.js';
 import { Session } from '../src/session.js';
 import { Auto } from '../src/auto.js';
 import { over, Quota, readLimits, same, stopping, summary, warning } from '../src/quota.js';
+import { aboutMeme, spokenVote, Votes } from '../src/votes.js';
 import { Store } from '../src/store.js';
 import { tryout } from '../src/tryout.js';
 import { TEMPLATES, templatePicture } from '../src/templates.js';
@@ -371,6 +372,28 @@ test('codex limits: reads them, and gives up cleanly', async () => {
   const reading = codex.limits(); assert.equal(codex.busy, true); assert.deepEqual(readLimits(await reading), [{ used: 5, minutes: 0, resetsAt: 0 }]); assert.equal(codex.busy, false);
   fake(`echo '{"id":2,"error":{"message":"not signed in"}}'`); await assert.rejects(codex.limits(), /not signed in/);
   fake('exit 1'); await assert.rejects(codex.limits(), /no answer/);
+});
+
+test('spoken votes: only when said to the bot', () => {
+  for (const t of ['Good bot.', 'good bot', 'Haha, good bot!', 'Good bot, good bot.', 'Oh my god. Good bot. Push left.', 'Great bot', 'good meme bot', 'Good bought.', 'Good bot good bot', 'What a good bot!']) assert.equal(spokenVote(t), 1, t);
+  for (const t of ['Bad bot.', 'Boo, bad bot!', 'No, no, bad bot.', 'Terrible bot.']) assert.equal(spokenVote(t), -1, t);
+  for (const t of ['That was a bad bot.', 'bad bot on the left', 'I killed a good bot', 'Good bot, bad bot.', 'good', 'Is that a bot?', 'not a good bot', 'good bottle', '', 'there is a bad bot, watch out', 'Good bot, he is behind you']) assert.equal(spokenVote(t), 0, t);
+  const memes = [{ id: 'a', at: 1000 }, { id: 'b', at: 60000 }, { id: 'c', at: 90000, removed: true }];
+  assert.equal(aboutMeme(memes, 59000).id, 'a'); assert.equal(aboutMeme(memes, 95000).id, 'b'); assert.equal(aboutMeme(memes, 500), undefined); assert.equal(aboutMeme(memes, 60000 + 300000), undefined);
+});
+
+test('spoken votes: one per person, and they mix with reactions', () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'say-'))); const history = new History(store); const votes = new Votes(history);
+  const record = { guildId: 'g', server: 'S', voice: 'V', startedAt: Date.now(), memes: [], checks: [] };
+  history.addMeme(record, { id: 'm', about: 'x', why: 'y', ext: 'png', data: PNG, title: 't', score: 7 }); const count = () => [record.memes[0].up, record.memes[0].down].join();
+  assert.equal(votes.say('g', 'm', 'jason', 1), true); assert.equal(votes.say('g', 'm', 'jason', 1), false); assert.equal(count(), '1,0');
+  votes.say('g', 'm', 'mike', 1); assert.equal(count(), '2,0'); votes.say('g', 'm', 'jason', -1); assert.equal(count(), '1,1');
+  votes.react('g', 'm', 'jason', '👎', 1); assert.equal(count(), '1,1'); assert.equal(votes.say('g', 'm', 'jason', 1), false); votes.react('g', 'm', 'jason', '👎', -1); assert.equal(count(), '1,0');
+  votes.react('g', 'm', 'shandy', '👍🏽', 1); votes.react('g', 'm', 'shandy', '🥰', 1); assert.equal(count(), '2,0'); votes.react('g', 'm', 'shandy', '👍🏽', -1); assert.equal(count(), '1,0');
+  votes.say('other', 'm', 'x', 1); assert.equal(count(), '1,0');
+  const got = []; const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record, notes: [], posts: new Map([['m', { react: async (e) => got.push(e) }]]), deps: { votes } });
+  const at = record.memes[0].at; s.hearVote('robyn', 'Haha, bad bot!', at + 9000); s.hearVote('robyn', 'Bad bot.', at + 9500); s.hearVote('craig', 'that bad bot shot me', at + 9000); s.hearVote('craig', 'good bot', at - 1);
+  assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.length, 1); assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {

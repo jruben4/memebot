@@ -9,13 +9,14 @@ import { LOOK_AT } from './director.js';
 import { canSeeGames, gameIn } from './game.js';
 import { keepOpen, lateBy, openAgent } from './connection.js';
 import { STYLES } from './diagnostics.js';
-import { History, thumb } from './history.js';
+import { History } from './history.js';
 import { carryingOn, over, Quota, stayingOut, stopping, summary, warning } from './quota.js';
 import { decide, lately } from './rejoin.js';
 import { arrival, frequency as describePace, notice, results, status as statusText } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE, Store } from './store.js';
 import { tryout } from './tryout.js';
+import { Votes } from './votes.js';
 import { Transcriber } from './transcriber.js';
 import { Web } from './web.js';
 
@@ -83,7 +84,7 @@ let quitting = false;
 const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const deps = {
-  transcriber, codex, store, history, pace,
+  transcriber, codex, store, history, pace, votes: new Votes(history),
   get setup() { return { // saved with each session, so results can be compared after changes
     version,
     'AI model': codex.model,
@@ -380,9 +381,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
 const onVote = (change) => (reaction, user) => {
   const { guildId, id } = reaction.message;
-  const direction = thumb(reaction.emoji.name);
-  if (!guildId || !direction || user.id === client.user.id || user.bot) return;
-  history.vote(guildId, id, direction, change);
+  if (!guildId || user.id === client.user.id || user.bot) return;
+  deps.votes.react(guildId, id, user.id, reaction.emoji.name, change);
 };
 client.on(Events.MessageReactionAdd, onVote(1));
 client.on(Events.MessageReactionRemove, onVote(-1));
