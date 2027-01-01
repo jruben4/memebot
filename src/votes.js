@@ -1,20 +1,28 @@
 // Votes on memes: reactions, and "good bot" or "bad bot" said out loud.
 import { thumb } from './history.js';
 
-export const RECENT_MS = 5 * 60000; // after this, it's probably about something else
+export const RECENT_MS = 15 * 60000; // after this, it's probably about something else
 const MOST = 500;
 
-// Whole sentences only. In a game full of bots, "that was a bad bot" is about the game.
-const EXTRA = /^(?:(?:ha(?:ha)*|lol|oh|ooh|aw+|yeah|yes|no|nah|okay|ok|wow|nice|boo+|hey|well|such a|what a|very|really)[\s,]+)+/;
-const SAID = /^(good|great|bad|terrible) (?:meme ?)?(?:bot|bots|bought)$/; // "bought" is how Whisper sometimes hears it
+// Said to the bot, not about one. In a game full of bots, "that was a bad bot" is about the game.
+const EXTRA = /^(?:(?:ha(?:ha)*|lol|oh|ooh|aw+|yeah|yep|yes|no|nah|okay|ok|wow|nice|boo+|hey|well|such a|what a|very|really)[\s,]+)+/;
+const WORTH = { good: 1, great: 1, bad: -1, terrible: -1 };
+const SURE = /^(good|great|bad|terrible) (?:meme ?)?bots?(?: (?:that's|that was|lol|haha|i love|love it|i hate)\b.*)?$/;
+// How Whisper may hear "bot" when that's all there is to go on. Only trusted when it's the whole sentence.
+const MISHEARD = /^(good|great|bad|terrible) (?:meme ?)?(?:bots?|bott|bought|bod|bop|bob|bock|bud|but|butt|boat|pot|boy)$/;
+
+const REPEATED = /\b((?:good|great|bad|terrible) bots?)(?: \1)+\b/g;
 
 /** 1 for "good bot", -1 for "bad bot", 0 for anything else, including both at once. */
 export function spokenVote(text) {
   const found = new Set();
-  for (const sentence of text.toLowerCase().split(/[.!?;…]+/)) {
-    const parts = sentence.trim().replace(EXTRA, '').split(/\s*,\s*|\s+(?=(?:good|great|bad|terrible) )/).filter(Boolean);
-    const votes = parts.map((p) => SAID.exec(p.trim())?.[1]);
-    if (votes.length && votes.every(Boolean)) for (const v of votes) found.add(v === 'good' || v === 'great' ? 1 : -1);
+  const look = (pattern, words) => {
+    const word = pattern.exec(words.trim().replace(EXTRA, ''))?.[1];
+    if (word) found.add(WORTH[word]);
+  };
+  for (const sentence of text.toLowerCase().replace(/’/g, "'").replace(REPEATED, '$1').split(/[.!?;…]+/)) {
+    look(MISHEARD, sentence);
+    for (const part of sentence.split(',')) look(SURE, part);
   }
   return found.size === 1 ? [...found][0] : 0;
 }

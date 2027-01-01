@@ -72,10 +72,10 @@ export class Transcriber {
     console.error(`Can't use the NVIDIA GPU: ${problem}. Using the CPU instead.`);
   }
 
-  settle({ text = '', error, score = null, rejected = 0 }) {
+  settle({ text = '', error, score = null, rejected = 0 , unsure}) {
     const job = this.current;
     this.current = null;
-    job?.resolve({ text, error, score, rejected, waitMs: job.startedAt - job.queuedAt, workMs: Date.now() - job.startedAt });
+    job?.resolve({ text, error, score, rejected, unsure, waitMs: job.startedAt - job.queuedAt, workMs: Date.now() - job.startedAt });
   }
 
   /** Resolves to { text } or { error } or { dropped: true }. Never rejects. */

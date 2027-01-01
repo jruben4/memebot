@@ -79,7 +79,11 @@ export class Session {
     speech.workMs += result.workMs ?? 0;
     speech.worstWaitMs = Math.max(speech.worstWaitMs, result.waitMs ?? 0);
     speech.rejected += result.rejected ?? 0;
-    if (!result.text) { speech.empty++; return; }
+    if (!result.text) {
+      speech.empty++;
+      this.hearUnsure(userId, result.unsure, endedAt);
+      return;
+    }
     if (Number.isFinite(result.score)) { speech.scoreSum += result.score; speech.scored++; }
     const member = this.guild.members.cache.get(userId) ?? await this.guild.members.fetch(userId).catch(() => null);
     if (gone()) return;
@@ -93,17 +97,40 @@ export class Session {
     this.people.set(userId, { name, clips: (this.people.get(userId)?.clips ?? 0) + 1 });
     this.delays.push(Date.now() - endedAt);
     this.hearVote(userId, result.text, endedAt);
-    if (command === 'stop' || (command && Date.now() - endedAt < LATE_MS)) this.deps.onCommand?.(this, command);
+    this.obey(command, endedAt);
+    if (spokenVote(result.unsure ?? '') || spokenCommand(result.unsure ?? '')) this.hearUnsure(userId, result.unsure, endedAt);
   }
 
   /** "Good bot" and "bad bot" count as 👍 and 👎 for the last meme. The bot reacts to show it heard. */
   hearVote(userId, text, at) {
     const direction = spokenVote(text);
-    const meme = direction && aboutMeme(this.record.memes, at);
-    if (!meme || !this.deps.votes.say(this.guild.id, meme.id, userId, direction)) return;
-    this.note(`Heard "${direction > 0 ? 'good' : 'bad'} bot": counted as ${direction > 0 ? '👍' : '👎'} for the last meme.`);
+    if (!direction) return;
+    const heard = `Heard "${direction > 0 ? 'good' : 'bad'} bot"`;
+    const meme = aboutMeme(this.record.memes, at);
+    if (!meme) {
+      this.note(`${heard}, but there's no meme from the last 15 minutes of this call to vote on.`);
+      return;
+    }
+    if (!this.deps.votes.say(this.guild.id, meme.id, userId, direction)) {
+      this.note(`${heard}, but that person already voted on the last meme.`);
+      return;
+    }
+    this.note(`${heard}: counted as ${direction > 0 ? '👍' : '👎'} for the last meme.`);
     this.showSpoken(meme.id);
     this.posts.get(meme.id)?.post.react(direction > 0 ? '🥰' : '😢').catch(() => {}); // the vote counts either way
+  }
+
+  /** Speech too unclear for the transcript can still be a vote or command: noise doesn't turn into those words. */
+  hearUnsure(userId, text, at) {
+    if (!text) return;
+    const command = spokenCommand(text);
+    if (spokenVote(text)) this.hearVote(userId, text, at);
+    else if (command) this.obey(command, at);
+    else this.note(`Too unclear to use: "${text.slice(0, 80)}"`); // on the live page only, and gone in 2 minutes like the rest
+  }
+
+  obey(command, at) {
+    if (command === 'stop' || (command && Date.now() - at < LATE_MS)) this.deps.onCommand?.(this, command);
   }
 
   /** Updates the count under a meme. One edit at a time, so an older count can't land last. */

@@ -146,7 +146,7 @@ class WhisperModel:
   const t = new Transcriber({ python: process.env.TEST_PYTHON || 'python3', maxWaiting: 3, env: { PYTHONPATH: dir } });
   const r = await Promise.all([10, 20, 30, 7, 50].map((n) => t.transcribe(Buffer.alloc(n * 2), 'x')));
   assert.deepEqual(r.map((x) => x.dropped ? 'dropped' : x.error ?? x.text), ['dropped', 'dropped', '30', 'ValueError', '50']);
-  const { score, rejected, waitMs, workMs } = r[2]; assert.deepEqual([score, rejected], [-0.2, 1]); assert.ok(waitMs >= 0 && workMs >= 0);
+  const { score, rejected, unsure, waitMs, workMs } = r[2]; assert.equal(unsure, 'Thanks for watching!'); assert.deepEqual([score, rejected], [-0.2, 1]); assert.ok(waitMs >= 0 && workMs >= 0);
   t.close();
 });
 

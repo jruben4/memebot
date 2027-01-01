@@ -377,11 +377,11 @@ test('codex limits: reads them, and gives up cleanly', async () => {
 });
 
 test('spoken votes: only when said to the bot', () => {
-  for (const t of ['Good bot.', 'good bot', 'Haha, good bot!', 'Good bot, good bot.', 'Oh my god. Good bot. Push left.', 'Great bot', 'good meme bot', 'Good bought.', 'Good bot good bot', 'What a good bot!']) assert.equal(spokenVote(t), 1, t);
-  for (const t of ['Bad bot.', 'Boo, bad bot!', 'No, no, bad bot.', 'Terrible bot.']) assert.equal(spokenVote(t), -1, t);
-  for (const t of ['That was a bad bot.', 'bad bot on the left', 'I killed a good bot', 'Good bot, bad bot.', 'good', 'Is that a bot?', 'not a good bot', 'good bottle', '', 'there is a bad bot, watch out', 'Good bot, he is behind you']) assert.equal(spokenVote(t), 0, t);
+  for (const t of ['Good bot.', 'good bot', 'Haha, good bot!', 'Good bot, good bot.', 'Oh my god. Good bot. Push left.', 'Great bot', 'good meme bot', 'Good bought.', 'Good bot good bot', 'What a good bot!', 'Good bot, that was funny', "Good bot that's hilarious", 'That one is great, good bot', 'Good boy.', 'Good bod', 'Good bot lol']) assert.equal(spokenVote(t), 1, t);
+  for (const t of ['Bad bot.', 'Boo, bad bot!', 'No, no, bad bot.', 'Terrible bot.', 'Bad bought.', 'Bad bot, that sucked']) assert.equal(spokenVote(t), -1, t);
+  for (const t of ['That was a bad bot.', 'bad bot on the left', 'I killed a good bot', 'Good bot, bad bot.', 'good', 'Is that a bot?', 'not a good bot', 'good bottle', '', 'there is a bad bot, watch out', 'It was good, but I died', 'good but not great', 'good boy over there', "that's a bad bot", 'good boat on the left', 'bad bot over there']) assert.equal(spokenVote(t), 0, t);
   const memes = [{ id: 'a', at: 1000 }, { id: 'b', at: 60000 }, { id: 'c', at: 90000, removed: true }];
-  assert.equal(aboutMeme(memes, 59000).id, 'a'); assert.equal(aboutMeme(memes, 95000).id, 'b'); assert.equal(aboutMeme(memes, 500), undefined); assert.equal(aboutMeme(memes, 60000 + 300000), undefined);
+  assert.equal(aboutMeme(memes, 59000).id, 'a'); assert.equal(aboutMeme(memes, 95000).id, 'b'); assert.equal(aboutMeme(memes, 500), undefined); assert.equal(aboutMeme(memes, 60000 + 900000), undefined);
 });
 
 test('spoken votes: one per person, and they mix with reactions', async () => {
@@ -395,7 +395,7 @@ test('spoken votes: one per person, and they mix with reactions', async () => {
   votes.say('other', 'm', 'x', 1); votes.people.delete('m x'); assert.equal(count(), '1,0');
   const edits = []; const got = []; const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record, notes: [], posts: new Map([['m', { line: '-# from x', edited: Promise.resolve(), post: { react: async (e) => got.push(e), edit: async (m) => { await new Promise((r) => setTimeout(r, edits.length ? 0 : 20)); edits.push(m.content); } } }]]), deps: { votes } });
   const at = record.memes[0].at; s.hearVote('robyn', 'Haha, bad bot!', at + 9000); s.hearVote('robyn', 'Bad bot.', at + 9500); s.hearVote('craig', 'that bad bot shot me', at + 9000); s.hearVote('craig', 'good bot', at - 1);
-  assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.length, 1);
+  assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.filter((n) => n.text.includes('counted as')).length, 1);
   s.hearVote('craig', 'Good bot!', at + 9000); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 2 good bot, 1 bad bot'); // mike from before, and craig
   assert.equal(votes.react('g', 'm', 'craig', '👍', 1), true); s.showSpoken('m'); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 1 good bot, 1 bad bot'); assert.equal(votes.react('g', 'm', 'craig', '👍', -1), false);
   assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);
@@ -404,6 +404,20 @@ test('spoken votes: one per person, and they mix with reactions', async () => {
 test('spoken commands: the startup message shows wording that works', () => {
   const said = [...notice({ voiceId: '1', channelId: '2', style: 'x', picky: 7, pace: { gapMs: 60000, checkMs: 60000 } }).matchAll(/"(.*?)"/g)].map((m) => m[1]);
   assert.deepEqual(said.map((t) => spokenCommand(t) || spokenVote(t)), ['now', 'status', 'stop', 1, -1]);
+});
+
+test('spoken votes: count even when unclear, and say why when they do not', async () => {
+  const history = new History(new Store(mkdtempSync(join(tmpdir(), 'unsure-')))); const now = Date.now(); const ran = []; let heard;
+  const record = { guildId: 'g', server: 'S', voice: 'V', startedAt: now, memes: [], checks: [] };
+  const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g', members: { cache: new Map([['j', { displayName: 'J' }]]) } }, record, lines: [], notes: [], delays: [], people: new Map(), posts: new Map(), newWords: 0,
+    speech: { clips: 0, seconds: 0, words: 0, workMs: 0, worstWaitMs: 0, scoreSum: 0, scored: 0, empty: 0, rejected: 0 }, deps: { votes: new Votes(history), store: { ignored: new Set() }, transcriber: { transcribe: async () => heard }, onCommand: (_, c) => ran.push(c) } });
+  const say = (text, unsure, at = Date.now() + 1000) => { heard = { text, unsure }; return s.onClip({ userId: 'j', pcm: Buffer.alloc(3200), endedAt: at }); }; const last = () => s.notes.at(-1).text;
+  await say('', 'Good bot.'); assert.match(last(), /no meme from the last 15 minutes/);
+  history.addMeme(record, { id: 'm', about: 'x', why: 'y', ext: 'png', data: PNG, title: 't', score: 7 });
+  await say('', 'Good bot.'); assert.equal(record.memes[0].up, 1); assert.match(last(), /counted as 👍/); assert.equal(s.lines.length, 0);
+  await say('Good bot.', ''); assert.equal(record.memes[0].up, 1); assert.match(last(), /already voted/);
+  await say('Push left.', 'Bad bot.'); assert.deepEqual([record.memes[0].up, record.memes[0].down], [0, 1]); assert.deepEqual(s.lines.map((l) => l.text).sort(), ['Good bot.', 'Push left.']);
+  await say('', 'Memebot, now.'); assert.deepEqual(ran, ['now']); await say('', 'Thank you.'); assert.match(last(), /Too unclear to use: "Thank you\."/); assert.equal(s.lines.length, 2);
 });
 
 test('spoken commands: only when said to the bot', () => {

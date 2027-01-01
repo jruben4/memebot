@@ -62,6 +62,8 @@ def transcribe(audio):
         "text": " ".join(s.text.strip() for s in kept).strip(),
         "score": sum(s.avg_logprob for s in kept) / len(kept) if kept else None,
         "rejected": len(segments) - len(kept),
+        # Two-word clips like "good bot" often score low, so the bot checks these for its own commands.
+        "unsure": " ".join(s.text.strip() for s in segments if s not in kept).strip(),
     }
 
 

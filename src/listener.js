@@ -7,7 +7,7 @@ const EARLY_MS = 10000;
 const seconds = (bytes) => bytes / 2 / RATE;
 
 export class Listener {
-  constructor(connection, { onClip, isIgnored, pauseMs = 800, maxSeconds = 15, minSeconds = 0.4 }) {
+  constructor(connection, { onClip, isIgnored, pauseMs = 800, maxSeconds = 15, minSeconds = 0.25 }) {
     Object.assign(this, { connection, onClip, isIgnored, pauseMs, maxSeconds, minSeconds });
     this.people = new Map(); // userId -> { stream, decoder, chunks, bytes, last, timer }
     this.stats = {
