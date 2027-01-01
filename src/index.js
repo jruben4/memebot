@@ -86,17 +86,19 @@ const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const deps = {
   transcriber, codex, store, history, pace, votes: new Votes(history),
-  get setup() { return { // saved with each session, so results can be compared after changes
+  setup: (guildId) => ({ // saved with each session, so results can be compared after changes
     version,
     'AI model': codex.model,
     'speech model': process.env.WHISPER_MODEL || 'small.en',
     'speech runs on': transcriber.device || 'not ready yet',
     threads: process.env.WHISPER_THREADS || '4',
-    'check every': `${pace.checkMs / 1000}s`,
-    gap: `${pace.gapMs / 60000} min`,
+    style: STYLES[store.style[guildId] ?? DEFAULT_STYLE],
+    picky: `${store.picky[guildId] ?? DEFAULT_PICKY}/10`,
+    'check every': `${store.pace(guildId, pace).checkMs / 1000}s`,
+    gap: `${store.pace(guildId, pace).gapMs / 60000} min`,
     'new words': pace.minWords,
     'pictures compared': LOOK_AT,
-  }; },
+  }),
   isBot: (id) => client.users.cache.get(id)?.bot,
   onLook: () => checkQuota(),
   onCommand: (session, command) => spoken[command](session).catch(logError('Spoken command')),

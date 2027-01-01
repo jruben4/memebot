@@ -37,7 +37,7 @@ export class Session {
     this.ended = new AbortController();
     this.record = {
       guildId: voice.guild.id, server: voice.guild.name, voice: voice.name, startedAt: Date.now(), memes: [],
-      setup: deps.setup, checks: [],
+      setup: deps.setup(voice.guild.id), checks: [],
     };
     this.speech = {
       clips: 0, seconds: 0, words: 0, workMs: 0, worstWaitMs: 0, scoreSum: 0, scored: 0, empty: 0, rejected: 0, reconnects: 0,
@@ -262,6 +262,7 @@ export class Session {
 
   /** Sessions where nothing was heard aren't worth keeping. */
   save() {
+    this.record.setup = this.deps.setup(this.guild.id); // settings can change mid-call, and speech-to-text may have been loading at first
     if (this.listener.stats.packets || this.posted) this.deps.history.saveSession(this.record, this.numbers());
   }
 

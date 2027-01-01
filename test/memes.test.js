@@ -421,6 +421,12 @@ test('spoken votes: count even when unclear, and say why when they do not', asyn
   await say('', 'Memebot, now.'); assert.deepEqual(ran, ['now']); await say('', 'Thank you.'); assert.match(last(), /Too unclear to use: "Thank you\."/); assert.equal(s.lines.length, 2);
 });
 
+test('setup: saved as it is now, not as it was when the call began', () => {
+  let device = 'not ready yet'; const saved = [];
+  const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record: { setup: { 'speech runs on': device } }, listener: { stats: { packets: 1 } }, numbers: () => ({}), deps: { setup: (id) => ({ id, 'speech runs on': device }), history: { saveSession: (r) => saved.push(r.setup) } } });
+  device = 'NVIDIA GPU'; s.save(); assert.deepEqual(saved, [{ id: 'g', 'speech runs on': 'NVIDIA GPU' }]);
+});
+
 test('spoken commands: only when said to the bot', () => {
   for (const t of ['Memebot, status.', 'Meme bot: status', 'memebot status', 'Hey, meme bot. Status.', 'Nice shot. Mean bot status report.', 'Meme-bot, status, please.', 'Okay memebot... status?']) assert.equal(spokenCommand(t), 'status', t);
   for (const t of ['Memebot, now.', 'Meme bot. Now!', 'Memebot now', 'Meme bot, meme now.', 'memes bot now please', 'Oh my god. Meme bot, now.']) assert.equal(spokenCommand(t), 'now', t);
