@@ -217,6 +217,8 @@ in the `data` folder, so keep flash and appdata backups private.
 | `/memes relearn` | Starts learning your taste from scratch (needs Manage Server) |
 | `/memes stop` | Leaves the voice channel |
 
+The bot's status in the member list shows whether it's listening: 🎧 with the channel's name, or 💤.
+
 **Say it instead:** in a call, **"Memebot, status"**, **"Memebot, now"** and **"Memebot, stop"** do the same as the slash
 commands. Any answer goes in the meme channel, where everyone can see it, and leaves out the
 ChatGPT allowance.

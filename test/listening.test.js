@@ -13,7 +13,7 @@ import { VoiceReceiver } from '@discordjs/voice';
 import { Listener, RATE } from '../src/listener.js';
 import { wantsNvidia } from '../src/nvidia.js';
 import { Transcriber } from '../src/transcriber.js';
-import { arrival, notice, recent, results, status } from '../src/report.js';
+import { activity, arrival, notice, recent, results, status } from '../src/report.js';
 const OpusScript = createRequire(import.meta.url)('opusscript');
 
 const KEY = randomBytes(32);
@@ -238,4 +238,10 @@ test('notice: ends with the current settings', () => {
   assert.match(text, /\*\*Style:\*\* Draw new pictures\n\*\*Frequency:\*\* at most one meme every 5 minutes, looking for one every 90 seconds\n\*\*Picky:\*\* memes need 6\/10\n\*\*Memes go to:\*\* <#77>$/);
   for (const said of ['Memebot, now', 'Memebot, status', 'Memebot, stop', 'Good bot', 'bad bot']) assert.match(text, new RegExp(`^- .*"${said}"`, 'm'));
   assert.ok(text.length < 1400, `${text.length}`); // Discord's limit is 2000, and mentions need room
+});
+
+test('activity: says whether it is listening, and names the channel only when there is one server', () => {
+  assert.deepEqual(activity([], 1), { status: 'idle', text: '💤 Not listening' });
+  assert.deepEqual(activity(['PUBG'], 1), { status: 'online', text: '🎧 Listening in PUBG' });
+  assert.equal(activity(['PUBG'], 2).text, '🎧 Listening in 1 server'); assert.ok(activity(['x'.repeat(200)], 1).text.length <= 128);
 });

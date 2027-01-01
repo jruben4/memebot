@@ -25,6 +25,12 @@ export function arrival({ userId, voiceId }) {
     + 'Use `/memes ignoreme` to opt out.';
 }
 
+/** What shows under the bot's name. Every server sees the same one, so a channel is named only if there's one server. */
+export function activity(calls, servers) {
+  if (!calls.length) return { status: 'idle', text: '💤 Not listening' };
+  return { status: 'online', text: servers > 1 ? `🎧 Listening in ${plural(calls.length, 'server')}` : `🎧 Listening in ${calls[0]}`.slice(0, 128) };
+}
+
 /** The small line under a meme. */
 export const credit = ({ kind, source }) => (kind === 'caption' ? '-# Captioned for this conversation'
   : kind === 'drawing' ? '-# Drawn by AI for this conversation'

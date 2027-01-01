@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ActivityType,
   ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, PermissionFlagsBits as P, SlashCommandBuilder, Routes,
 } from 'discord.js';
 import { Auto } from './auto.js';
@@ -12,7 +13,7 @@ import { STYLES } from './diagnostics.js';
 import { History } from './history.js';
 import { carryingOn, over, Quota, stayingOut, stopping, summary, warning } from './quota.js';
 import { decide, lately } from './rejoin.js';
-import { arrival, frequency as describePace, notice, results, status as statusText } from './report.js';
+import { activity, arrival, frequency as describePace, notice, results, status as statusText } from './report.js';
 import { REMOVE_ID, Session } from './session.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE, Store } from './store.js';
 import { tryout } from './tryout.js';
@@ -105,6 +106,7 @@ const deps = {
     store.setListening(session.guild.id, null);
     auto.quiet.add(session.voice.id); // cleared once the people with automeme on have left
     checkAuto(session.guild);
+    showActivity();
   },
 };
 
@@ -168,8 +170,16 @@ async function listen({ voice, channel, intro = '', rejoins = [], auto = false, 
   }
   store.setListening(guildId, { voiceId: voice.id, channelId: channel.id, seen: Date.now(), rejoins, auto });
   checkQuota();
+  showActivity();
   return `I'm listening. Memes will go to <#${channel.id}>.${allowed.length ? carryingOn(allowed) : ''}`;
 }
+
+function showActivity() {
+  if (quitting || !client.isReady()) return;
+  const { status: dot, text } = activity([...sessions.values()].map((s) => s.voice.name), client.guilds.cache.size);
+  client.user.setPresence({ status: dot, activities: [{ type: ActivityType.Custom, name: 'memebot', state: text }] });
+}
+client.on(Events.ShardReady, showActivity); // Discord forgets it when the connection is replaced
 
 const quota = new Quota({ codex, store });
 /** Warns or stops calls that are running. Runs after each look for a meme, and every 5 minutes for use outside the bot. */
@@ -445,6 +455,7 @@ client.once(Events.ClientReady, async (c) => {
   console.log(seesGames ? 'I can see which game people in the call are playing'
     : "I can't see which game people are playing. To allow it, turn on Presence Intent on the bot's page in the Discord Developer Portal, then restart me.");
   c.guilds.cache.forEach(register);
+  showActivity();
   keepOpen(() => c.rest.get(Routes.gateway(), { auth: false }));
   for (const guild of c.guilds.cache.values()) {
     const note = store.listening[guild.id];
