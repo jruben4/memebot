@@ -98,6 +98,7 @@ const deps = {
   }; },
   isBot: (id) => client.users.cache.get(id)?.bot,
   onLook: () => checkQuota(),
+  onCommand: (session, command) => spoken[command](session).catch(logError('Spoken command')),
   onEnd: (session) => {
     if (sessions.get(session.guild.id) !== session) return;
     sessions.delete(session.guild.id);
@@ -254,13 +255,14 @@ async function stop({ guildId }) {
   return session ? 'Stopped. The results are on the live page.' : "I'm not listening right now.";
 }
 
+const POSTED = 'Posted one.';
 async function now({ guildId }) {
   const session = sessions.get(guildId);
   if (!session) return "I'm not listening right now. Use `/memes start` first.";
   if (session.looking) return "I'm already looking for one.";
-  if (!session.lines.length) return "I haven't heard anything in the last 2 minutes.";
+  if (!session.talk().length) return "I haven't heard anything in the last 2 minutes.";
   try {
-    return await session.look({ force: true }) ? 'Posted one.' : "I couldn't find one that fit.";
+    return await session.look({ force: true }) ? POSTED : "I couldn't find one that fit.";
   } catch (e) {
     return /usage limit/i.test(e.message) ? 'The ChatGPT allowance is used up for now.' : "That didn't work. Check the bot's log.";
   }
@@ -340,13 +342,19 @@ async function style({ guildId, memberPermissions, options }) {
 }
 
 async function status({ guildId, user, memberPermissions }) {
+  return describe(guildId, {
+    auto: Boolean(store.auto[guildId]?.[user.id]), showAllowance: memberPermissions.has(P.ManageGuild), // it's the owner's account
+  });
+}
+
+async function describe(guildId, { auto: autoOn, showAllowance = false } = {}) {
   const signedIn = await codex.signedIn();
   const session = sessions.get(guildId);
   const memes = session?.record.memes ?? [];
   const sum = (key) => memes.reduce((n, m) => n + m[key], 0);
   return statusText({
-    ...settings(guildId), auto: store.auto[guildId]?.[user.id], channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn,
-    allowance: signedIn && memberPermissions.has(P.ManageGuild) ? summary(await quota.read()) : '', // it's the owner's account
+    ...settings(guildId), auto: autoOn, channelId: session?.message.channel.id ?? store.channels[guildId], version, signedIn,
+    allowance: signedIn && showAllowance ? summary(await quota.read()) : '',
     speech: transcriber.ready ? `ready on the ${transcriber.device}` : 'still loading',
     call: session && {
       auto: session.auto,
@@ -355,6 +363,26 @@ async function status({ guildId, user, memberPermissions }) {
     },
   });
 }
+
+// The same commands said out loud. There's no private reply to speech, so these post in the meme channel.
+const spoken = {
+  async status(session) {
+    if (Date.now() - (session.toldStatus ?? 0) < 15000) return; // two people asking, or one repeating it
+    session.toldStatus = Date.now();
+    await session.message.channel.send(await describe(session.guild.id));
+  },
+  async now(session) {
+    if (session.looking || session.asked) return;
+    session.asked = true;
+    try {
+      const reply = await session.message.channel.send('🔎 Heard you. Looking for a meme…');
+      const answer = await now({ guildId: session.guild.id });
+      await (answer === POSTED ? reply.delete() : reply.edit(answer));
+    } finally {
+      session.asked = false;
+    }
+  },
+};
 
 const handlers = { auto: autoMeme, frequency, status, test, style, start, stop, now, ignoreme: ignoreMe, channel, relearn, picky };
 

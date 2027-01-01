@@ -6,6 +6,7 @@ import { MAKERS } from './create.js';
 import { STYLES } from './diagnostics.js';
 import { gameIn } from './game.js';
 import { Listener, RATE } from './listener.js';
+import { spokenCommand } from './spoken.js';
 import { aboutMeme, spokenVote } from './votes.js';
 import { credit, recent, results } from './report.js';
 import { DEFAULT_PICKY, DEFAULT_STYLE } from './store.js';
@@ -15,6 +16,7 @@ const removeButton = () => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(REMOVE_ID).setLabel('Remove').setStyle(ButtonStyle.Secondary),
 );
 const logError = (what) => (e) => console.error(`${what}: ${e.message}`);
+const LATE_MS = 60000; // a spoken command this old would only confuse people
 const RETRY_MS = 10 * 60 * 1000;
 
 export class Session {
@@ -82,7 +84,8 @@ export class Session {
     const member = this.guild.members.cache.get(userId) ?? await this.guild.members.fetch(userId).catch(() => null);
     if (gone()) return;
     const name = member?.displayName ?? 'Someone';
-    this.lines.push({ userId, name, text: result.text, at: endedAt });
+    const command = spokenCommand(result.text);
+    this.lines.push({ userId, name, text: result.text, at: endedAt, command });
     this.lines.sort((a, b) => a.at - b.at);
     const words = result.text.split(/\s+/).length;
     this.newWords += words;
@@ -90,6 +93,7 @@ export class Session {
     this.people.set(userId, { name, clips: (this.people.get(userId)?.clips ?? 0) + 1 });
     this.delays.push(Date.now() - endedAt);
     this.hearVote(userId, result.text, endedAt);
+    if (command && Date.now() - endedAt < LATE_MS) this.deps.onCommand?.(this, command);
   }
 
   /** "Good bot" and "bad bot" count as 👍 and 👎 for the last meme. The bot reacts to show it heard. */
@@ -99,6 +103,11 @@ export class Session {
     if (!meme || !this.deps.votes.say(this.guild.id, meme.id, userId, direction)) return;
     this.note(`Heard "${direction > 0 ? 'good' : 'bad'} bot": counted as ${direction > 0 ? '👍' : '👎'} for the last meme.`);
     this.posts.get(meme.id)?.react(direction > 0 ? '🥰' : '😢').catch(() => {}); // the vote counts either way
+  }
+
+  /** What was said lately, without commands to the bot. */
+  talk() {
+    return recent(this.lines).filter((l) => !l.command);
   }
 
   tick(now = Date.now()) {
@@ -122,7 +131,7 @@ export class Session {
     const trace = { at: Date.now(), trigger: force ? 'now' : 'auto', style: this.style(), gapMs: this.pace().gapMs };
     try {
       const meme = await MAKERS[trace.style]({
-        lines: recent(this.lines), force, seen: store.posted, taste: history.taste(this.guild.id),
+        lines: this.talk(), force, seen: store.posted, taste: history.taste(this.guild.id),
         earlier: history.earlier(this.guild.id), signal, trace,
         channel: this.voice.name, game: gameIn(this.voice, (id) => store.ignored.has(id)), minScore: this.minScore(),
         note: (text) => this.note(text), ask: (question) => codex.ask(question),

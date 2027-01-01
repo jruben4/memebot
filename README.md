@@ -217,6 +217,10 @@ in the `data` folder, so keep flash and appdata backups private.
 | `/memes relearn` | Starts learning your taste from scratch (needs Manage Server) |
 | `/memes stop` | Leaves the voice channel |
 
+**Say it instead:** in a call, **"Memebot, status"** and **"Memebot, now"** do the same as the slash
+commands. The answer goes in the meme channel, where everyone can see it, and leaves out the
+ChatGPT allowance.
+
 React 👍 or 👎 to teach the bot your group's taste. Saying **"good bot"** or **"bad bot"** in the
 call does the same for the last meme, if it's less than 5 minutes old. The bot reacts with 🥰 or 😢
 to show it heard. Each person gets one vote per meme, and a reaction beats a spoken vote. Anyone can press **Remove**

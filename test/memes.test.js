@@ -17,6 +17,7 @@ import { decide, lately } from '../src/rejoin.js';
 import { Session } from '../src/session.js';
 import { Auto } from '../src/auto.js';
 import { over, Quota, readLimits, same, stopping, summary, warning } from '../src/quota.js';
+import { spokenCommand } from '../src/spoken.js';
 import { aboutMeme, spokenVote, Votes } from '../src/votes.js';
 import { Store } from '../src/store.js';
 import { tryout } from '../src/tryout.js';
@@ -394,6 +395,12 @@ test('spoken votes: one per person, and they mix with reactions', () => {
   const got = []; const s = Object.assign(Object.create(Session.prototype), { guild: { id: 'g' }, record, notes: [], posts: new Map([['m', { react: async (e) => got.push(e) }]]), deps: { votes } });
   const at = record.memes[0].at; s.hearVote('robyn', 'Haha, bad bot!', at + 9000); s.hearVote('robyn', 'Bad bot.', at + 9500); s.hearVote('craig', 'that bad bot shot me', at + 9000); s.hearVote('craig', 'good bot', at - 1);
   assert.equal(count(), '1,1'); assert.deepEqual(got, ['😢']); assert.equal(s.notes.length, 1); assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);
+});
+
+test('spoken commands: only when said to the bot', () => {
+  for (const t of ['Memebot, status.', 'Meme bot: status', 'memebot status', 'Hey, meme bot. Status.', 'Nice shot. Mean bot status report.', 'Meme-bot, status, please.', 'Okay memebot... status?']) assert.equal(spokenCommand(t), 'status', t);
+  for (const t of ['Memebot, now.', 'Meme bot. Now!', 'Memebot now', 'Meme bot, meme now.', 'memes bot now please', 'Oh my god. Meme bot, now.']) assert.equal(spokenCommand(t), 'now', t);
+  for (const t of ['Is the meme bot working now?', 'The memebot status is broken', 'now', 'status', 'Bot now', 'Memebot now has a status command', 'I have to go now.', 'That meme bot. Now push left.', 'good bot', 'memebot stop', '']) assert.equal(spokenCommand(t), '', t);
 });
 
 test('rejoin: only soon after a crash, and not over and over', () => {
