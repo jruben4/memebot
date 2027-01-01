@@ -17,6 +17,7 @@ import { decide, lately } from '../src/rejoin.js';
 import { Session } from '../src/session.js';
 import { Auto } from '../src/auto.js';
 import { over, Quota, readLimits, same, stopping, summary, warning } from '../src/quota.js';
+import { notice } from '../src/report.js';
 import { spokenCommand } from '../src/spoken.js';
 import { aboutMeme, spokenVote, Votes } from '../src/votes.js';
 import { Store } from '../src/store.js';
@@ -398,6 +399,11 @@ test('spoken votes: one per person, and they mix with reactions', async () => {
   s.hearVote('craig', 'Good bot!', at + 9000); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 2 good bot, 1 bad bot'); // mike from before, and craig
   assert.equal(votes.react('g', 'm', 'craig', '👍', 1), true); s.showSpoken('m'); await s.posts.get('m').edited; assert.equal(edits.at(-1), '-# from x · 🎙️ 1 good bot, 1 bad bot'); assert.equal(votes.react('g', 'm', 'craig', '👍', -1), false);
   assert.doesNotMatch(JSON.stringify(record), /robyn|jason/);
+});
+
+test('spoken commands: the startup message shows wording that works', () => {
+  const said = [...notice({ voiceId: '1', channelId: '2', style: 'x', picky: 7, pace: { gapMs: 60000, checkMs: 60000 } }).matchAll(/"(.*?)"/g)].map((m) => m[1]);
+  assert.deepEqual(said.map((t) => spokenCommand(t) || spokenVote(t)), ['now', 'status', 'stop', 1, -1]);
 });
 
 test('spoken commands: only when said to the bot', () => {

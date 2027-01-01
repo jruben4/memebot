@@ -236,5 +236,6 @@ test('connection: stays open between commands, so only the first one is slow', a
 test('notice: ends with the current settings', () => {
   const text = notice({ voiceId: '1'.repeat(19), channelId: '77', style: 'Draw new pictures', picky: 6, pace: { gapMs: 300000, checkMs: 90000 } });
   assert.match(text, /\*\*Style:\*\* Draw new pictures\n\*\*Frequency:\*\* at most one meme every 5 minutes, looking for one every 90 seconds\n\*\*Picky:\*\* memes need 6\/10\n\*\*Memes go to:\*\* <#77>$/);
-  assert.ok(text.length < 1300); // room for mentions
+  for (const said of ['Memebot, now', 'Memebot, status', 'Memebot, stop', 'Good bot', 'bad bot']) assert.match(text, new RegExp(`^- .*"${said}"`, 'm'));
+  assert.ok(text.length < 1400, `${text.length}`); // Discord's limit is 2000, and mentions need room
 });
